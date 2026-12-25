@@ -199,3 +199,22 @@ td.wrap { white-space: normal; }
 .fav-head { display: flex; align-items: baseline; justify-content: space-between; }
 .fav-head .linkbtn { padding: 0 4px; }
 .fav-tip { color: var(--muted); font-size: 0.85rem; margin: 14px 4px 0; }
+
+/* Photo lab entry */
+.photo .vbtns:has(> :nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }
+.photo .eng { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 0.9rem; color: var(--muted); }
+.photo .eng select { flex: 1; font: inherit; color: var(--ink, inherit); padding: 8px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); }
+.hidden-file { display: none; }
+.camwrap { margin-top: 4px; border-radius: 12px; overflow: hidden; background: #000; }
+.camwrap video, .camwrap canvas { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; touch-action: none; }
+.plist { margin-top: 8px; border-top: 1px solid var(--line); }
+.prow { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.prow input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.prow.check { background: var(--mod-bg); }
+.prow .numwrap input { width: 84px; }
+.photo .btn.wide-in { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; font-size: 1.05rem; }
+.photo svg { width: 22px; height: 22px; fill: currentColor; }
+.photo .name { font-weight: 600; }
+.photo .hint { color: var(--muted); font-size: 0.8rem; word-break: break-word; }
+.photo .warn { color: var(--high); font-size: 0.8rem; font-weight: 600; }
+.photo .numwrap { display: flex; align-items: center; gap: 6px; }

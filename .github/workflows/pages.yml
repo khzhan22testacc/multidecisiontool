@@ -27,6 +27,8 @@ jobs:
         run: bash tools/get-vendor.sh
       - name: Fetch speech model
         run: bash tools/get-model.sh
+      - name: Fetch photo reader (OCR) engines
+        run: bash tools/get-ocr.sh
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

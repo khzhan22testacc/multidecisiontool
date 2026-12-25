@@ -5,6 +5,9 @@ import { parseDictation } from '../js/parser.js';
 import { SCORES } from '../js/scores.js';
 import { VAR } from '../js/variables.js';
 import { parseSpokenNumber, interpret, GRAMMAR } from '../js/spoken.js';
+import { parseLabLines, boxesToLines, firstValue, decimalRepair, SCREEN_NAMES } from '../js/labtext.js';
+import { estimateSkew, rotate } from '../js/ocr-prep.js';
+import { ctcDecode, parseKeys, allowedMask } from '../js/ocr-paddle.js';
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
@@ -310,6 +313,77 @@ t('GCA probability score', () => {
   assert.equal(r.value, '17 points'); assert.equal(r.tier, 'high');
   const low = val('gcaps', { age: 55, sex: 'M', gcaOnset: '0', crp: 3, gcaConst: '0', gcaTa: '0', gcaExtra: '0', gcaAltDx: true });
   assert.equal(low.value, '-1 point'); assert.equal(low.tier, 'low');
+});
+
+// ---------- photo lab entry (OCR text -> values)
+const labs = lines => Object.fromEntries(parseLabLines(lines).map(v => [v.id, v.value]));
+const labRow = (lines, id) => parseLabLines(lines).find(v => v.id === id);
+t('screen names map to known numeric variables', () => {
+  for (const id of Object.keys(SCREEN_NAMES)) assert.equal(VAR[id] && VAR[id].kind, 'num', id);
+});
+t('lab table rows: value, not the reference range', () => {
+  assert.deepEqual(labs(['Sodium | 131 | L | mmol/L | 135 - 145', 'Creatinine | 187 | H | umol/L | (50-110)', 'INR | 1.6 | H | 0.9 - 1.1']),
+    { na: 131, cr: 187, inr: 1.6 });
+  assert.deepEqual(labs(['Sodium (135-145) 138 mmol/L']), { na: 138 });
+});
+t('compact rows and lost spaces', () => {
+  assert.deepEqual(labs(['Na 138  K 4.2  Cl 104  HCO3 24  Urea 6.1  Cr 92']), { na: 138, cl: 104, hco3: 24, urea: 6.1, cr: 92 });
+  assert.deepEqual(labs(['Na 138K4.2CL104HC0324Urea6.1Cr92']), { na: 138, cl: 104, hco3: 24, urea: 6.1, cr: 92 });
+  assert.deepEqual(labs(['Glu5.4Ca2.31Mg0.84P041.05 Alb38']), { glucose: 5.4, calcium: 2.31, phos: 1.05, albumin: 38 });
+});
+t('look-alike tests are not mistaken for the variable', () => {
+  assert.deepEqual(labs(['Ionized Ca 1.18', 'HbA1c 6.2', 'Hb A1c 6.5', 'CA 19-9 12', 'eGFR 31', 'Potassium 4.6', 'pCO2 venous 45']), {});
+  assert.deepEqual(labs(['Urine sodium 45 mmol/L', 'Creatinine, urine 8.2 mmol/L']), { una: 45, ucr: 8.2 });
+});
+t('names on a patient banner are not read as labs', () => {
+  assert.deepEqual(labs(['TESTPATIENT, ALEX  MRN 0001234  DOB 01-Jan-1950  M', 'Unit 4E  Bed 12  Attending: Dr Example']), {});
+});
+t('misread names and digits', () => {
+  const r = labRow(['Sodum                131      L'], 'na');
+  assert.equal(r.value, 131); assert.equal(r.ok, false);
+  assert.equal(labs(['Chiorde | 97 | L'])['cl'], 97);
+  assert.equal(labs(['Ionized Ca l.18', 'Albumin 2O'])['albumin'], 20);
+  assert.equal(firstValue(' | 1O2 | h').value, 102);
+});
+t('lost decimal points are suggested but never ticked', () => {
+  const ca = labRow(['Calcium | 211 | L | mmol/L | 2.15-2.55'], 'calcium');
+  assert.equal(ca.value, 2.11); assert.equal(ca.ok, false); assert.match(ca.note, /decimal/);
+  assert.equal(decimalRepair(16, VAR.inr, null), 1.6);
+  assert.equal(decimalRepair(142, VAR.urea, [2.5, 8]), 14.2);
+  assert.equal(decimalRepair(3, VAR.na, null), null);
+});
+t('limits, US units and disagreements are left unticked', () => {
+  assert.equal(labRow(['CRP <5.0 mg/L'], 'crp').ok, false);
+  assert.equal(labRow(['Creatinine 1.4 mg/dL'], 'cr').ok, false);
+  const twice = labRow(['Hgb 98', 'Hemoglobin 101'], 'hb');
+  assert.equal(twice.ok, false); assert.match(twice.note, /101/);
+  assert.equal(labRow(['Sodium 138'], 'na').ok, true);
+});
+t('OCR boxes are grouped into rows left to right', () => {
+  const b = (text, x0, y0) => ({ text, x0, y0, x1: x0 + 10 * text.length, y1: y0 + 20 });
+  assert.deepEqual(boxesToLines([b('131', 300, 102), b('Sodium', 10, 100), b('4.6', 300, 133), b('Potassium', 10, 135)]),
+    ['Sodium | 131', 'Potassium | 4.6']);
+});
+t('skew estimate and rotation', () => {
+  // Draw black bars on white, tilted 3 degrees, and check the estimate.
+  const w = 600, h = 400, data = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let r = 40; r < h - 40; r += 30) for (let x = 20; x < w - 20; x++) {
+    if ((x >> 4) % 3 === 2) continue;
+    const y = Math.round(r - x * Math.tan(3 * Math.PI / 180) + 20);
+    for (let k = 0; k < 8; k++) if (y + k >= 0 && y + k < h) { const o = ((y + k) * w + x) * 4; data[o] = data[o + 1] = data[o + 2] = 0; }
+  }
+  const img = { data, width: w, height: h };
+  near(estimateSkew(img), 3, 0.3);
+  near(estimateSkew(rotate(img, -3)), 0, 0.3);
+});
+t('CTC decoding keeps only screen characters', () => {
+  const chars = parseKeys('1\n.\n6\n疗\n');
+  assert.deepEqual(chars, ['', '1', '.', '6', '疗', ' ']);
+  const mask = allowedMask(chars);
+  const C = chars.length, rows = [[1], [1], [0], [2], [4], [3]];   // "1", "1"(repeat), blank, ".", 疗, "6"
+  const d = new Float32Array(rows.length * C).fill(-5);
+  rows.forEach(([c], t) => { d[t * C + c] = 5; if (c === 4) d[t * C + 3] = 4; });
+  assert.equal(ctcDecode(d, rows.length, C, chars, mask).text, '1.6');
 });
 
 console.log(`\n${n} test groups passed`);

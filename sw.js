@@ -1,11 +1,12 @@
 // Service worker: makes the app work with no connection.
 // It only ever serves and caches this app's own files. It never sees patient
 // values (those live in page memory and are not part of any request).
-const CACHE = 'imcalc-v3';
+const CACHE = 'imcalc-v4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/engine.js', 'js/scores.js', 'js/variables.js', 'js/parser.js', 'js/speech.js', 'js/stt-worker.js',
   'js/spoken.js', 'js/voice.js', 'js/vosk-worker.js', 'js/mic-worklet.js',
+  'js/photo.js', 'js/ocr.js', 'js/ocr-prep.js', 'js/labtext.js', 'js/ocr-paddle.js', 'js/ocr-paddle-worker.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 
@@ -28,7 +29,7 @@ self.addEventListener('fetch', e => {
     const hit = await cache.match(e.request, { ignoreSearch: true });
     if (hit) return hit;
     const res = await fetch(e.request);
-    // Voice engine and model files are large, so they are cached the first time they are used.
+    // Voice and photo-reading engines and models are large, so they are cached the first time they are used.
     if (res.ok && res.status === 200) cache.put(e.request, res.clone());
     return res;
   })());

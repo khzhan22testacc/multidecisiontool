@@ -7,6 +7,8 @@ import { parseDictation } from './parser.js';
 import * as speech from './speech.js';
 import * as voice from './voice.js';
 import { interpret } from './spoken.js';
+import * as photo from './photo.js';
+import * as ocr from './ocr.js';
 
 // ---------- state
 const PREF_KEY = 'imcalc.selectedTools'; // tool ids only; no patient data
@@ -22,6 +24,8 @@ let filter = '';
 // Guided voice entry. queue holds variable ids; idx is the field being asked.
 let guided = { on: false, loading: false, queue: [], idx: 0, single: false, partial: '', last: null, msg: '' };
 let showSentence = false;
+// Photo lab entry. `found` holds only parsed lab values, never the photo or its text.
+let ph = { step: 'idle', msg: '', engine: ocr.getEngine(), found: [], info: '' };
 
 function loadSelection() {
   try {
@@ -73,6 +77,7 @@ function go(t) { tab = t; render(); view.focus({ preventScroll: true }); window.
 
 function render() {
   if (tab !== 'values' && guided.on) { voice.stop(); guided = { ...guided, on: false, queue: [], idx: 0, last: null }; }
+  if (tab !== 'values' && ph.step !== 'idle' && ph.step !== 'reading') { photo.discard(); ph = { ...ph, step: 'idle', found: [], msg: '' }; }
   view.replaceChildren(...(tab === 'tools' ? toolsView() : tab === 'values' ? valuesView() : resultsView()));
   updateBadges();
   const cur = guided.on && document.querySelector('.field.cur');
@@ -180,6 +185,7 @@ function valuesView() {
   const groups = requiredInputs(selected);
   const out = [h('h2', {}, 'Voice entry'), voiceCard()];
   if (showSentence) out.push(dictationCard());
+  out.push(h('h2', {}, 'Photo of lab screen'), photoCard());
   for (const g of groups) {
     out.push(h('h2', {}, g.label));
     out.push(h('div', { class: 'card' }, g.vars.map(field)));
@@ -543,7 +549,163 @@ function commitUtterance(text) {
   advance() && render();
 }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden && guided.on) stopGuided(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && guided.on) stopGuided();
+  if (document.hidden && (ph.step === 'camera' || ph.step === 'crop')) photoCancel();
+});
+
+// ---------- photo lab entry
+function photoCard() {
+  const card = h('div', { class: 'card pad photo' });
+  if (ph.step === 'idle') {
+    const fileIn = h('input', { type: 'file', accept: 'image/*', class: 'hidden-file', 'aria-hidden': 'true', tabindex: '-1',
+      onchange: async e => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        try { await photo.fromFile(f); ph = { ...ph, step: 'crop', msg: '' }; } catch (err) { ph.msg = 'Could not open that image: ' + (err.message || err); }
+        render();
+      } });
+    card.append(
+      h('button', { class: 'btn wide-in', type: 'button', disabled: !photo.cameraSupported(), onclick: photoStart }, cameraIcon(), ' Take a photo of lab values'),
+      h('div', { class: 'eng' }, h('label', { for: 'ocr-engine' }, 'Reader'),
+        h('select', { id: 'ocr-engine', onchange: e => { ph.engine = e.target.value; ocr.setEngine(ph.engine); } },
+          ...[['paddle', 'PaddleOCR (more accurate)'], ['tesseract', 'Tesseract (faster, smaller)'], ['both', 'Both, to compare']]
+            .map(([v, l]) => h('option', { value: v, selected: ph.engine === v }, l)))),
+      h('p', { class: 'vhint', role: 'status' }, ph.msg ||
+        'Read on this phone. The photo is kept only in memory and wiped right after reading. Only the lab values you confirm are kept.'),
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => fileIn.click() }, 'Or use an image file (for testing)'),
+      fileIn);
+    return card;
+  }
+  if (ph.step === 'camera') {
+    card.append(h('div', { class: 'camwrap' }, photo.videoEl()),
+      h('p', { class: 'vhint' }, 'Fill the frame with the lab results, straight on. Keep the patient banner out if you can.'),
+      h('div', { class: 'vbtns' },
+        h('button', { class: 'btn ghost', type: 'button', onclick: photoCancel }, 'Cancel'),
+        h('button', { class: 'btn', type: 'button', onclick: photoCapture }, 'Capture')));
+    return card;
+  }
+  if (ph.step === 'crop') {
+    card.append(h('div', { class: 'camwrap' }, photo.canvasEl()),
+      h('p', { class: 'vhint', role: 'status' }, ph.msg || 'Drag a box around the lab values, leaving out the name and MRN. Tap the photo to use all of it.'),
+      h('div', { class: 'vbtns' },
+        h('button', { class: 'btn ghost', type: 'button', onclick: photoCancel }, 'Cancel'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: photoStart, disabled: !photo.cameraSupported() }, 'Retake'),
+        h('button', { class: 'btn', type: 'button', onclick: photoRead }, 'Read labs')));
+    return card;
+  }
+  if (ph.step === 'reading') {
+    card.append(h('p', { class: 'vhint', role: 'status' }, ph.msg));
+    return card;
+  }
+  // review
+  const needed = new Set(requiredInputs(selected).flatMap(g => g.vars.map(v => v.id)));
+  const rows = ph.found.map(f => {
+    const cur = isEmpty(f.id) ? null : values[f.id];
+    const box = h('input', { type: 'checkbox', checked: f.on, 'aria-label': `Use ${f.label}`, onchange: e => { f.on = e.target.checked; syncFill(); } });
+    const inp = h('input', { type: 'text', inputmode: 'decimal', value: String(f.value), 'aria-label': `${f.label} value`,
+      oninput: e => { const x = parseFloat(e.target.value.replace(',', '.')); f.value = Number.isFinite(x) ? x : NaN; f.on = Number.isFinite(x); box.checked = f.on; syncFill(); } });
+    const notes = [f.note, needed.has(f.id) ? '' : 'Not used by your selected tools', cur !== null && cur !== f.value ? `Replaces ${cur}` : ''].filter(Boolean).join('. ');
+    return h('div', { class: 'prow' + (f.ok ? '' : ' check') },
+      box,
+      h('div', { class: 'grow' }, h('div', { class: 'name' }, f.label), h('div', { class: 'hint' }, `Read: "${f.text}"`),
+        notes ? h('div', { class: 'warn' }, notes) : null),
+      h('div', { class: 'numwrap' }, inp, h('span', { class: 'unit' }, f.unit)));
+  });
+  card.append(
+    h('p', { class: 'vhint' }, ph.info),
+    ph.found.length ? h('div', { class: 'plist' }, rows) : h('p', { class: 'warn' }, 'No lab values were recognised. Try again closer and straighter, with less glare.'),
+    h('div', { class: 'vbtns' },
+      h('button', { class: 'btn ghost', type: 'button', onclick: photoCancel }, 'Discard'),
+      h('button', { class: 'btn', type: 'button', id: 'p-fill', onclick: photoFill }, 'Fill')));
+  setTimeout(syncFill, 0);
+  return card;
+}
+
+function syncFill() {
+  const n = ph.found.filter(f => f.on && Number.isFinite(f.value)).length;
+  const b = document.getElementById('p-fill');
+  if (b) { b.disabled = !n; b.textContent = n ? `Fill ${n} ${n === 1 ? 'value' : 'values'}` : 'Fill'; }
+}
+
+function cameraIcon() {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', 'M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z');
+  svg.append(p); return svg;
+}
+
+async function photoStart() {
+  if (guided.on) stopGuided();
+  photo.discard();
+  try {
+    ph = { ...ph, step: 'camera', msg: '', found: [] };
+    render();
+    await photo.openCamera();
+  } catch (e) {
+    photo.discard();
+    ph = { ...ph, step: 'idle', msg: e && e.name === 'NotAllowedError'
+      ? 'Camera permission was declined. Allow it in the app\'s site settings to use this.'
+      : 'Could not open the camera: ' + (e && e.message || e) };
+    render();
+  }
+}
+
+function photoCapture() {
+  try { photo.capture(); ph = { ...ph, step: 'crop', msg: '' }; } catch (e) { ph.msg = e.message; }
+  render();
+}
+
+function photoCancel() {
+  photo.discard();
+  ph = { ...ph, step: 'idle', found: [], msg: '', info: '' };
+  render();
+}
+
+async function photoRead() {
+  const engine = ph.engine;
+  const first = e => `Reading with ${ocr.ENGINES[e].label} on this phone… The first time downloads ${ocr.ENGINES[e].size}, then it works offline.`;
+  ph = { ...ph, step: 'reading', msg: engine === 'both' ? first('paddle') + ' Then Tesseract.' : first(engine) };
+  const img = photo.croppedImage();
+  photo.discard();                    // the full photo is gone before reading starts
+  render();
+  try {
+    const needed = new Set(requiredInputs(selected).flatMap(g => g.vars.map(v => v.id)));
+    let res, info;
+    if (engine === 'both') {
+      res = await ocr.readLabsBoth(img);
+      info = `PaddleOCR found ${res.countPaddle} in ${(res.msPaddle / 1000).toFixed(1)} s, Tesseract found ${res.countTesseract} in ${(res.msTesseract / 1000).toFixed(1)} s. Values the two disagree on are unticked.`;
+    } else {
+      res = await ocr.readLabs(engine, img);
+      info = `${ocr.ENGINES[engine].label} found ${res.values.length} ${res.values.length === 1 ? 'value' : 'values'} in ${(res.ms / 1000).toFixed(1)} s.`;
+    }
+    img.data.fill(0);
+    const found = res.values.map(v => ({ ...v, on: v.ok && needed.has(v.id) }))
+      .sort((a, b) => (needed.has(b.id) - needed.has(a.id)));
+    ph = { ...ph, step: 'review', found, info: info + ' Check each one against the screen. Unticked ones need a look.' };
+  } catch (e) {
+    img.data.fill(0);
+    ph = { ...ph, step: 'idle', found: [], msg: ocrErrorText(e) };
+  }
+  render();
+}
+
+function ocrErrorText(e) {
+  const m = String(e && e.message || e);
+  if (/404|HTTP error|Failed to fetch|NetworkError|importScripts|Failed to load/i.test(m)) {
+    return 'The photo reader is not available. Open the app once online after it is deployed (see README). Typing and voice still work.';
+  }
+  return 'Reading the photo failed: ' + m;
+}
+
+function photoFill() {
+  let n = 0;
+  for (const f of ph.found) if (f.on && Number.isFinite(f.value)) { values[f.id] = f.value; n++; }
+  ph = { ...ph, step: 'idle', found: [], info: '', msg: `Filled ${n} ${n === 1 ? 'value' : 'values'} from the photo. Check them below.` };
+  render();
+}
 
 // ---------- 3. results
 const TIER_LABEL = { low: 'Low', mod: 'Moderate', high: 'High', info: 'Info' };
@@ -597,6 +759,8 @@ np.addEventListener('click', () => {
   if (guided.on) voice.stop();
   guided = { on: false, loading: false, queue: [], idx: 0, single: false, partial: '', last: null, msg: '' };
   dict = { text: '', chips: [], msg: '', progress: null, state: dict.state === 'rec' ? 'rec' : 'idle' };
+  photo.discard();
+  ph = { ...ph, step: ph.step === 'reading' ? 'reading' : 'idle', found: [], msg: '', info: '' };
   go(selected.length ? 'values' : 'tools');
 });
 
