@@ -1,7 +1,7 @@
 // Service worker: makes the app work with no connection.
 // It only ever serves and caches this app's own files. It never sees patient
 // values (those live in page memory and are not part of any request).
-const CACHE = 'imcalc-v10';
+const CACHE = 'imcalc-v11';
 // Voice and photo-reading engines and models are big and change rarely, so they keep
 // their own cache that survives app updates (bump this name when they change).
 const ENGINES = 'imcalc-engines-v1';

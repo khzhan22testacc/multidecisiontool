@@ -579,8 +579,8 @@ function photoCard() {
     return card;
   }
   if (ph.step === 'camera') {
-    card.append(h('div', { class: 'camwrap' }, photo.videoEl()),
-      h('p', { class: 'vhint' }, 'Fill the frame with the lab results, straight on. Keep the patient banner out if you can.'),
+    card.append(h('div', { class: 'camwrap' }, photo.videoEl(), photo.guideEl()),
+      h('p', { class: 'vhint' }, 'Line up the lab results inside the square, straight on and close enough to fill it. Keep the patient banner out.'),
       h('div', { class: 'vbtns' },
         h('button', { class: 'btn ghost', type: 'button', onclick: photoCancel }, 'Cancel'),
         h('button', { class: 'btn', type: 'button', onclick: photoCapture }, 'Capture')));
@@ -588,7 +588,9 @@ function photoCard() {
   }
   if (ph.step === 'crop') {
     card.append(h('div', { class: 'camwrap' }, photo.canvasEl()),
-      h('p', { class: 'vhint', role: 'status' }, ph.msg || 'Drag a box around the lab values, leaving out the name and MRN. Tap the photo to use all of it.'),
+      h('p', { class: 'vhint', role: 'status' }, ph.msg || (photo.startedOnSquare()
+        ? 'The box starts on the square. Drag a new box to change it, leaving out the name and MRN, or tap the photo to use all of it.'
+        : 'Drag a box around the lab values, leaving out the name and MRN. Tap the photo to use all of it.')),
       h('div', { class: 'vbtns' },
         h('button', { class: 'btn ghost', type: 'button', onclick: photoCancel }, 'Cancel'),
         h('button', { class: 'btn ghost', type: 'button', onclick: photoStart, disabled: !photo.cameraSupported() }, 'Retake'),
@@ -684,7 +686,7 @@ async function photoRead() {
     img.data.fill(0);
     const found = res.values.map(v => ({ ...v, on: v.ok && needed.has(v.id) }))
       .sort((a, b) => (needed.has(b.id) - needed.has(a.id)));
-    ph = { ...ph, step: 'review', found, info: info + ' Check each one against the screen. Unticked ones need a look. (Photo reader version 10.)' };
+    ph = { ...ph, step: 'review', found, info: info + ' Check each one against the screen. Unticked ones need a look. (Photo reader version 11.)' };
   } catch (e) {
     img.data.fill(0);
     ph = { ...ph, step: 'idle', found: [], msg: ocrErrorText(e) };

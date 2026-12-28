@@ -6,6 +6,11 @@ let stream = null;
 const video = document.createElement('video');
 video.setAttribute('playsinline', ''); video.muted = true; video.className = 'cam';
 const canvas = document.createElement('canvas'); canvas.className = 'crop';
+// Square guide over the live camera view. Lab results on a screen usually fit a square,
+// so the crop box starts on the same square and the empty space around it is cut off.
+const guide = document.createElement('div'); guide.className = 'guide'; guide.setAttribute('aria-hidden', 'true');
+const GUIDE = 1;        // the square spans the photo's short side, so only the long side is trimmed
+let fromCamera = false;
 let frame = null;       // ImageData of the captured photo
 let sel = null;         // crop rectangle in frame pixels {x0,y0,x1,y1}
 let drag = null;
@@ -14,6 +19,22 @@ export const cameraSupported = () => !!(navigator.mediaDevices && navigator.medi
 export const videoEl = () => video;
 export const canvasEl = () => canvas;
 export const hasFrame = () => !!frame;
+export const guideEl = () => guide;
+/** True when the crop box started on the camera's square guide. */
+export const startedOnSquare = () => fromCamera;
+
+/** Places the square guide over the picture part of the video element (it may be letterboxed). */
+export function positionGuide() {
+  const vw = video.videoWidth, vh = video.videoHeight, r = video.getBoundingClientRect();
+  if (!vw || !vh || !r.width) { guide.style.display = 'none'; return; }
+  const k = Math.min(r.width / vw, r.height / vh), cw = vw * k, ch = vh * k;
+  const side = GUIDE * Math.min(cw, ch);
+  Object.assign(guide.style, { display: 'block', width: side + 'px', height: side + 'px',
+    left: (r.width - side) / 2 + 'px', top: (r.height - side) / 2 + 'px' });
+}
+video.addEventListener('loadedmetadata', positionGuide);
+video.addEventListener('resize', positionGuide);
+window.addEventListener('resize', positionGuide);
 
 export async function openCamera() {
   stopCamera();
@@ -23,6 +44,7 @@ export async function openCamera() {
   });
   video.srcObject = stream;
   await video.play();
+  positionGuide();
 }
 
 export function stopCamera() {
@@ -41,7 +63,7 @@ export function capture() {
   frame = ctx.getImageData(0, 0, w, h);
   c.width = c.height = 0;
   stopCamera();
-  startCrop();
+  startCrop(true);
 }
 
 /** Loads a picked image file (for trying the feature on a computer). The file is only read, not kept. */
@@ -52,11 +74,12 @@ export async function fromFile(file) {
   ctx.drawImage(bmp, 0, 0); bmp.close();
   frame = ctx.getImageData(0, 0, c.width, c.height);
   c.width = c.height = 0;
-  startCrop();
+  startCrop(false);
 }
 
-function startCrop() {
-  sel = { x0: 0, y0: 0, x1: frame.width, y1: frame.height };
+function startCrop(square) {
+  fromCamera = square;
+  sel = square ? squareBox(frame.width, frame.height) : { x0: 0, y0: 0, x1: frame.width, y1: frame.height };
   canvas.width = frame.width; canvas.height = frame.height;
   draw();
 }
@@ -121,8 +144,14 @@ export function croppedImage() {
 export function discard() {
   stopCamera();
   if (frame) frame.data.fill(0);
-  frame = null; sel = null; drag = null;
+  frame = null; sel = null; drag = null; fromCamera = false;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   canvas.width = canvas.height = 0;
+}
+
+/** The centred square that the camera guide shows, in frame pixels. */
+export function squareBox(w, h) {
+  const side = Math.round(GUIDE * Math.min(w, h)), x0 = Math.round((w - side) / 2), y0 = Math.round((h - side) / 2);
+  return { x0, y0, x1: x0 + side, y1: y0 + side };
 }

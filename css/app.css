@@ -205,7 +205,8 @@ td.wrap { white-space: normal; }
 .photo .eng { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 0.9rem; color: var(--muted); }
 .photo .eng select { flex: 1; font: inherit; color: var(--ink, inherit); padding: 8px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); }
 .hidden-file { display: none; }
-.camwrap { margin-top: 4px; border-radius: 12px; overflow: hidden; background: #000; }
+.camwrap { position: relative; margin-top: 4px; border-radius: 12px; overflow: hidden; background: #000; }
+.camwrap .guide { position: absolute; display: none; border: 3px solid #4fd1c5; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,0.35); pointer-events: none; }
 .camwrap video, .camwrap canvas { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; touch-action: none; }
 .plist { margin-top: 8px; border-top: 1px solid var(--line); }
 .prow { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
