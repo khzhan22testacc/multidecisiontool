@@ -6,7 +6,7 @@ import { SCORES } from '../js/scores.js';
 import { VAR } from '../js/variables.js';
 import { parseSpokenNumber, interpret, GRAMMAR } from '../js/spoken.js';
 import { parseLabLines, boxesToLines, firstValue, decimalRepair, SCREEN_NAMES } from '../js/labtext.js';
-import { estimateSkew, rotate } from '../js/ocr-prep.js';
+import { estimateSkew, rotate, isCameraPhoto, prepare } from '../js/ocr-prep.js';
 import { ctcDecode, parseKeys, allowedMask } from '../js/ocr-paddle.js';
 
 let n = 0;
@@ -356,6 +356,29 @@ t('short names and spellings people type', () => {
   assert.deepEqual(labs(['plat 54, cre 154, alk 190, bg 6.2, ca++ 2.2']), { plt: 54, cr: 154, alp: 190, glucose: 6.2, calcium: 2.2 });
   // "mmHg" is a unit, not hemoglobin.
   assert.deepEqual(labs(['pco2 38 mmHg']), { pco2: 38 });
+});
+t('a real phone photo of Notepad text (monospace, wrapped lines)', () => {
+  // Lines as Tesseract and PaddleOCR read a photo of a monitor: l read as 1, O as 0.
+  const want = { na: 123, cl: 103, hco3: 20, urea: 8, cr: 200, glucose: 20, albumin: 35, calcium: 2.5, measOsm: 260, phos: 1.7, ph: 7.1, pco2: 35, acr: 40 };
+  assert.deepEqual(labs(['Na 123, C1 103, bicarb 20, urea 8, Cr 200, glucose', '20, Alb 35, Ca 2.5, Osm 260, Phos 1.7, pH 7.1, co2', '35, ACR 40']), want);
+  assert.deepEqual(labs(['Na 123, C1 103, bicarb 20, urea 8,Cr 200, glucose', '20,A1b 35,Ca 2.5,0sm 260, Phos 1.7,pH 7.1,co2', '35,ACR 40']), want);
+  for (const id of Object.keys(want)) assert.equal(labRow(['Na 123, C1 103, bicarb 20, urea 8,Cr 200, glucose', '20,A1b 35,Ca 2.5,0sm 260, Phos 1.7,pH 7.1,co2', '35,ACR 40'], id).ok, true, id);
+});
+t('CO2 is pCO2 after a pH, total CO2 (bicarbonate) otherwise', () => {
+  assert.deepEqual(labs(['Na 140, K 4, CO2 24, Cl 100']), { na: 140, hco3: 24, cl: 100 });
+  assert.deepEqual(labs(['ph 7.32, co2 48, hco3 24']), { ph: 7.32, pco2: 48, hco3: 24 });
+  assert.equal(labRow(['vbg ph 7.3, co2 45'], 'pco2').venous, true);
+  assert.deepEqual(labs(['tco2 22, ph 7.4']), { hco3: 22, ph: 7.4 });
+});
+t('C1 esterase is not chloride', () => {
+  assert.deepEqual(labs(['C1 esterase inhibitor 0.21, Cl 101']), { cl: 101 });
+});
+t('only big camera photos get the stripe clean-up', () => {
+  assert.equal(isCameraPhoto(4032), true); assert.equal(isCameraPhoto(1920), true);
+  assert.equal(isCameraPhoto(1200), false);
+  const img = { data: new Uint8ClampedArray(3000 * 10 * 4).fill(200), width: 3000, height: 10 };
+  const out = prepare(img, 1600, 3000);
+  assert.equal(out.width <= 1600, true);
 });
 t('names on a patient banner are not read as labs', () => {
   assert.deepEqual(labs(['TESTPATIENT, ALEX  MRN 0001234  DOB 01-Jan-1950  M', 'Unit 4E  Bed 12  Attending: Dr Example']), {});

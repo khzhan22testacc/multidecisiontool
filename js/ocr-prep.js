@@ -96,7 +96,7 @@ export function scaleNearest({ data, width: W, height: H }, w, h) {
  * screens, and thresholds each pixel against its neighbourhood (Sauvola), which
  * copes with glare and the stripes a camera picks up from a monitor.
  */
-export function binarize(img, { targetWidth = 2000, window = 31, k = 0.25, gray = false } = {}) {
+export function binarize(img, { targetWidth = 2000, window = 31, k = 0.25, gray = false, flat = false } = {}) {
   const s = Math.max(1, Math.min(3, targetWidth / img.width));
   const w = Math.round(img.width * s), h = Math.round(img.height * s);
   const src = s > 1 ? scaleBilinear(img, w, h) : img;
@@ -104,6 +104,21 @@ export function binarize(img, { targetWidth = 2000, window = 31, k = 0.25, gray 
   // Light text on a dark screen: invert so text is dark.
   const sorted = Float32Array.from(g.filter((_, i) => i % 7 === 0)).sort();
   if (sorted[sorted.length >> 1] < 110) for (let i = 0; i < g.length; i++) g[i] = 255 - g[i];
+  if (flat) {
+    // Flatten the background: soften the camera's stripes, then divide each pixel by
+    // its neighbourhood's brightness so the screen reads as white and text as dark.
+    boxBlur(g, w, h, 1); boxBlur(g, w, h, 1);
+    const bg = Float32Array.from(g);
+    const R = Math.max(15, Math.round(Math.max(w, h) / 12));
+    boxBlur(bg, w, h, R); boxBlur(bg, w, h, R);
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < g.length; i++) {
+      const v = Math.max(0, Math.min(255, 255 * (g[i] / Math.max(1, bg[i] * 1.08))));
+      const c = v > 235 ? 255 : v < 20 ? 0 : (v - 20) * 255 / 215;
+      out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = c; out[i * 4 + 3] = 255;
+    }
+    return pad({ data: out, width: w, height: h }, Math.round(h * 0.04) + 16, s);
+  }
   if (gray) {
     // Grey only: stretch contrast (1st–99th percentile) and stop there.
     const lo = sorted[Math.floor(sorted.length * 0.01)], hi = sorted[Math.floor(sorted.length * 0.99)];
@@ -113,7 +128,7 @@ export function binarize(img, { targetWidth = 2000, window = 31, k = 0.25, gray 
       const v = Math.max(0, Math.min(255, (g[i] - a) * 255 / Math.max(1, b - a)));
       out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = v; out[i * 4 + 3] = 255;
     }
-    return { data: out, width: w, height: h, scale: s };
+    return pad({ data: out, width: w, height: h }, Math.round(h * 0.04) + 16, s);
   }
   const W1 = w + 1, ii = new Float64Array(W1 * (h + 1)), i2 = new Float64Array(W1 * (h + 1));
   for (let y = 0; y < h; y++) {
@@ -151,3 +166,86 @@ export function scaleBilinear(img, w, h) {
   }
   return { data: out, width: w, height: h };
 }
+
+/** White border around a grey image: Tesseract misreads text that touches the edge. Boxes come back offset by `border`. */
+function pad(img, border, scale) {
+  const w = img.width + 2 * border, h = img.height + 2 * border, out = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 0; y < img.height; y++) out.set(img.data.subarray(y * img.width * 4, (y + 1) * img.width * 4), ((y + border) * w + border) * 4);
+  return { data: out, width: w, height: h, scale, border };
+}
+
+/** In-place box blur of a grey Float32Array (radius r), separable, edges clamped. */
+function boxBlur(g, w, h, r) {
+  const tmp = new Float32Array(Math.max(w, h)), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) {
+    let sum = 0; const o = y * w;
+    for (let x = -r; x <= r; x++) sum += g[o + Math.min(w - 1, Math.max(0, x))];
+    for (let x = 0; x < w; x++) {
+      tmp[x] = sum / n;
+      sum += g[o + Math.min(w - 1, x + r + 1)] - g[o + Math.max(0, x - r)];
+    }
+    for (let x = 0; x < w; x++) g[o + x] = tmp[x];
+  }
+  for (let x = 0; x < w; x++) {
+    let sum = 0;
+    for (let y = -r; y <= r; y++) sum += g[Math.min(h - 1, Math.max(0, y)) * w + x];
+    for (let y = 0; y < h; y++) {
+      tmp[y] = sum / n;
+      sum += g[Math.min(h - 1, y + r + 1) * w + x] - g[Math.max(0, y - r) * w + x];
+    }
+    for (let y = 0; y < h; y++) g[y * w + x] = tmp[y];
+  }
+}
+
+/** Area-average downscale (each output pixel is the mean of the source pixels it covers). */
+export function scaleArea(img, w, h) {
+  const { data, width: W, height: H } = img;
+  if (w >= W && h >= H) return img;
+  const out = new Uint8ClampedArray(w * h * 4), acc = new Float64Array(w * 3), cnt = new Float64Array(w);
+  const xmap = new Int32Array(W); for (let x = 0; x < W; x++) xmap[x] = Math.min(w - 1, Math.floor(x * w / W));
+  let oy = 0;
+  for (let y = 0; y < H; y++) {
+    const ty = Math.min(h - 1, Math.floor(y * h / H));
+    if (ty !== oy) { flush(oy); oy = ty; }
+    for (let x = 0; x < W; x++) {
+      const t = xmap[x], s = (y * W + x) * 4;
+      acc[t * 3] += data[s]; acc[t * 3 + 1] += data[s + 1]; acc[t * 3 + 2] += data[s + 2]; cnt[t]++;
+    }
+  }
+  flush(oy);
+  return { data: out, width: w, height: h };
+  function flush(row) {
+    for (let x = 0; x < w; x++) {
+      const o = (row * w + x) * 4, c = cnt[x] || 1;
+      out[o] = acc[x * 3] / c; out[o + 1] = acc[x * 3 + 1] / c; out[o + 2] = acc[x * 3 + 2] / c; out[o + 3] = 255;
+      acc[x * 3] = acc[x * 3 + 1] = acc[x * 3 + 2] = 0; cnt[x] = 0;
+    }
+  }
+}
+
+/** Softens the fine stripes (moire) a camera picks up from a monitor: a light blur of radius r. */
+export function smooth(img, r) {
+  if (r < 1) return img;
+  const { width: w, height: h } = img, out = new Uint8ClampedArray(img.data), ch = new Float32Array(w * h);
+  for (let k = 0; k < 3; k++) {
+    for (let i = 0; i < w * h; i++) ch[i] = img.data[i * 4 + k];
+    boxBlur(ch, w, h, r); boxBlur(ch, w, h, r);
+    for (let i = 0; i < w * h; i++) out[i * 4 + k] = ch[i];
+  }
+  return { data: out, width: w, height: h };
+}
+
+/**
+ * Clean-up applied before either reader: soften stripes, shrink to at most `maxSide`, straighten.
+ * `photoSide` is the long side of the whole camera photo the image was cut from; a big
+ * camera photo of a monitor has stripes to soften, a screenshot or small image does not.
+ */
+export function prepare(img, maxSide = 1600, photoSide = Math.max(img.width, img.height)) {
+  let out = smooth(img, isCameraPhoto(photoSide) ? Math.round(photoSide / 1600) : 0);
+  const s = Math.min(1, maxSide / Math.max(out.width, out.height));
+  if (s < 1) out = scaleArea(out, Math.round(out.width * s), Math.round(out.height * s));
+  return deskew(out).img;
+}
+
+/** True for a full-resolution camera photo (where a monitor shows stripes), false for small images. */
+export function isCameraPhoto(photoSide) { return photoSide >= 1600; }

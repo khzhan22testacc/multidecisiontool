@@ -8,12 +8,13 @@ import { VAR } from './variables.js';
 // "urine sodium" beats "sodium". Matching is case-insensitive.
 export const SCREEN_NAMES = {
   na: ['sodium', 'na', 'na+'],
-  cl: ['chloride', 'cl', 'cl-', 'ci'],   // "Cl" is often read as "CI"
+  // Misreads of l as 1 or I, and o as 0, are listed too: monospace screen fonts make them common.
+  cl: ['chloride', 'cl', 'cl-', 'ci', 'c1', 'ch1oride'],
   hco3: ['bicarbonate', 'bicarb', 'bicarbonate (total co2)', 'hco3', 'hco3-', 'hc03', 'total co2', 'tco2', 'tc02', 'co2', 'c02', 'co2 total'],
   urea: ['urea', 'bun', 'urea nitrogen'],
   cr: ['creatinine', 'creat', 'crea', 'cr', 'cre', 'creatinine serum'],
-  glucose: ['glucose', 'glucose random', 'glucose fasting', 'random glucose', 'fasting glucose', 'glu', 'gluc', 'bg', 'cbg', 'poc glucose'],
-  albumin: ['albumin', 'alb', 'albu'],
+  glucose: ['glucose', 'glucose random', 'glucose fasting', 'random glucose', 'fasting glucose', 'glu', 'gluc', 'bg', 'cbg', 'poc glucose', 'g1ucose', 'gluc0se', 'g1u'],
+  albumin: ['albumin', 'alb', 'albu', 'a1b', 'a1bumin', 'aib'],
   calcium: ['calcium', 'calcium total', 'total calcium', 'ca', 'ca total', 'ca++', 'tca'],
   bili: ['bilirubin', 'bilirubin total', 'total bilirubin', 'bili', 't bili', 'tbili', 't.bili', 'bili total', 'bilirubin, total'],
   inr: ['inr', 'pt inr', 'pt/inr'],
@@ -24,7 +25,7 @@ export const SCREEN_NAMES = {
   hb: ['hemoglobin', 'haemoglobin', 'hgb', 'hb', 'hg', 'hemo'],
   tc: ['total cholesterol', 'cholesterol', 'cholesterol total', 'chol'],
   hdl: ['hdl', 'hdl cholesterol', 'hdl-c', 'hdl chol'],
-  measOsm: ['osmolality', 'serum osmolality', 'osmolality serum', 'osmo', 'osm', 'measured osmolality'],
+  measOsm: ['osmolality', 'serum osmolality', 'osmolality serum', 'osmo', 'osm', 'measured osmolality', '0sm', '0smo', '0smolality'],
   phos: ['phosphate', 'phosphorus', 'phos', 'po4', 'p04'],
   ck: ['ck', 'creatine kinase', 'cpk', 'ck total', 'ckt'],
   crp: ['crp', 'c-reactive protein', 'c reactive protein'],
@@ -43,7 +44,7 @@ export const SCREEN_NAMES = {
 // Lines that look like a lab name but are a different test. They are skipped.
 const NOT_THESE = [
   /ioni[sz]ed/, /\ba1c\b/, /hba1c/, /\bca\s*(19|125|15|27)\b/,
-  /\bfree\b/, /\bdirect\b/, /\bconjugated\b/, /\bindirect\b/, /\bnon[- ]?hdl\b/, /\bldl\b/,
+  /\bc1\s*(est|inh|q)/, /\bfree\b/, /\bdirect\b/, /\bconjugated\b/, /\bindirect\b/, /\bnon[- ]?hdl\b/, /\bldl\b/,
   /\bratio\b(?!.*(albumin|acr|alb))/,
 ];
 
@@ -128,7 +129,7 @@ export function firstValue(seg) {
  */
 export function parseLabLines(lines) {
   const found = new Map();
-  let carry = '';
+  let carry = '', seenPh = false;
   for (const line of lines) {
     // A name left at the end of a wrapped line ("..., na" / "128, cr 154") joins the next line.
     const low = ' ' + carry + ' ' + line.toLowerCase().replace(/[‘’`]/g, "'") + ' ';
@@ -147,6 +148,9 @@ export function parseLabLines(lines) {
     hits.forEach((m, i) => {
       const name = m[1].replace(/[\s.,]+/g, ' ').trim();
       let id = NAME_ID.get(name) || NAME_ID.get(m[1]) || matchLoose(name);
+      // A bare "CO2" after a pH is the gas pCO2 ("pH 7.1, co2 35"); on its own it is the chemistry total CO2.
+      if (id === 'hco3' && /^c[o0]2$/.test(name) && (found.has('ph') || seenPh)) id = 'pco2';
+      if (id === 'ph') seenPh = true;
       const shownName = m.fuzzy || m[1].trim();
       if (!id) return;
       const end = m.index + m[0].length;

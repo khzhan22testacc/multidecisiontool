@@ -1,7 +1,11 @@
 // Service worker: makes the app work with no connection.
 // It only ever serves and caches this app's own files. It never sees patient
 // values (those live in page memory and are not part of any request).
-const CACHE = 'imcalc-v9';
+const CACHE = 'imcalc-v10';
+// Voice and photo-reading engines and models are big and change rarely, so they keep
+// their own cache that survives app updates (bump this name when they change).
+const ENGINES = 'imcalc-engines-v1';
+const isEngine = url => /\/(vendor|models)\//.test(url.pathname);
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/engine.js', 'js/scores.js', 'js/variables.js', 'js/parser.js', 'js/speech.js', 'js/stt-worker.js',
@@ -11,13 +15,14 @@ const SHELL = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own HTTP cache, so an update never stores an old copy of a file.
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== ENGINES).map(k => caches.delete(k))))
       .then(() => self.clients.claim()));
 });
 
@@ -25,7 +30,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith((async () => {
-    const cache = await caches.open(CACHE);
+    const cache = await caches.open(isEngine(url) ? ENGINES : CACHE);
     const hit = await cache.match(e.request, { ignoreSearch: true });
     if (hit) return hit;
     const res = await fetch(e.request);

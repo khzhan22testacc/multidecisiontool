@@ -1,7 +1,7 @@
 // Photo lab entry: runs one of two on-device OCR engines on a photo held in
 // memory, then keeps only the lab values. Nothing here writes to storage or
 // contacts another site; the engines and models come from this app's origin.
-import { deskew, binarize, scaleBilinear } from './ocr-prep.js';
+import { prepare, binarize, isCameraPhoto } from './ocr-prep.js';
 import { boxesToLines, parseLabLines } from './labtext.js';
 
 export const ENGINES = {
@@ -15,7 +15,7 @@ export function getEngine() {
 }
 export function setEngine(e) { try { localStorage.setItem(ENGINE_KEY, e); } catch { /* private mode */ } }
 
-const MAX_SIDE = 2000; // larger photos are scaled down first; text stays readable
+const MAX_SIDE = 1600; // larger photos are softened and scaled down first; text stays readable
 
 // ---------- PaddleOCR (in its own worker)
 let paddleWorker = null, nextId = 1;
@@ -62,17 +62,19 @@ async function tesseract() {
   tessWorker = w;
   return w;
 }
-async function readTesseract(img) {
+async function readTesseract(img, camera) {
   const w = await tesseract();
-  const bin = binarize(img, { gray: true });
+  // A camera photo of a screen has uneven light and stripes: flatten the background to white.
+  const bin = binarize(img, camera ? { flat: true } : { gray: true });
   const canvas = new OffscreenCanvas(bin.width, bin.height);
   canvas.getContext('2d').putImageData(new ImageData(bin.data, bin.width, bin.height), 0, 0);
   const { data } = await w.recognize(canvas, {}, { blocks: true, text: false });
   bin.data.fill(0); canvas.width = canvas.height = 0;
   const out = [];
   for (const b of data.blocks || []) for (const p of b.paragraphs) for (const l of p.lines) {
-    out.push({ text: l.text.replace(/\n/g, ' '), x0: l.bbox.x0 / bin.scale, y0: l.bbox.y0 / bin.scale,
-      x1: l.bbox.x1 / bin.scale, y1: l.bbox.y1 / bin.scale });
+    const o = bin.border || 0;
+    out.push({ text: l.text.replace(/\n/g, ' '), x0: (l.bbox.x0 - o) / bin.scale, y0: (l.bbox.y0 - o) / bin.scale,
+      x1: (l.bbox.x1 - o) / bin.scale, y1: (l.bbox.y1 - o) / bin.scale });
   }
   return out;
 }
@@ -84,11 +86,9 @@ async function readTesseract(img) {
  */
 export async function readLabs(engine, image) {
   const t0 = performance.now();
-  let img = image;
-  const s = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
-  if (s < 1) img = scaleBilinear(img, Math.round(img.width * s), Math.round(img.height * s));
-  img = deskew(img).img;
-  const boxes = engine === 'tesseract' ? await readTesseract(img) : await readPaddle(img);
+  const photoSide = image.photoSide || Math.max(image.width, image.height);
+  const img = prepare(image, MAX_SIDE, photoSide);
+  const boxes = engine === 'tesseract' ? await readTesseract(img, isCameraPhoto(photoSide)) : await readPaddle(img);
   img.data.fill(0);
   const lines = boxesToLines(boxes);
   const values = parseLabLines(lines);

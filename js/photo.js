@@ -108,13 +108,13 @@ canvas.addEventListener('pointercancel', endDrag);
 
 export function resetCrop() { if (frame) { sel = { x0: 0, y0: 0, x1: frame.width, y1: frame.height }; draw(); } }
 
-/** The boxed part of the photo as { data, width, height }. */
+/** The boxed part of the photo as { data, width, height, photoSide } (photoSide: the whole photo's long side). */
 export function croppedImage() {
   const { x0, y0, x1, y1 } = norm(sel);
   const x = Math.round(x0), y = Math.round(y0), w = Math.round(x1 - x0), h = Math.round(y1 - y0);
   const out = new Uint8ClampedArray(w * h * 4);
   for (let r = 0; r < h; r++) out.set(frame.data.subarray(((y + r) * frame.width + x) * 4, ((y + r) * frame.width + x + w) * 4), r * w * 4);
-  return { data: out, width: w, height: h };
+  return { data: out, width: w, height: h, photoSide: Math.max(frame.width, frame.height) };
 }
 
 /** Wipes the photo from memory and turns the camera off. */

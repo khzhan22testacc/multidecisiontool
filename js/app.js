@@ -684,7 +684,7 @@ async function photoRead() {
     img.data.fill(0);
     const found = res.values.map(v => ({ ...v, on: v.ok && needed.has(v.id) }))
       .sort((a, b) => (needed.has(b.id) - needed.has(a.id)));
-    ph = { ...ph, step: 'review', found, info: info + ' Check each one against the screen. Unticked ones need a look.' };
+    ph = { ...ph, step: 'review', found, info: info + ' Check each one against the screen. Unticked ones need a look. (Photo reader version 10.)' };
   } catch (e) {
     img.data.fill(0);
     ph = { ...ph, step: 'idle', found: [], msg: ocrErrorText(e) };
