@@ -350,6 +350,13 @@ t('comma-separated text with a venous gas', () => {
   // A previous item's name does not leak into the next one.
   assert.deepEqual(labs(['hba1c 6.2, na 136, ionized ca 1.1, ca 2.2']), { na: 136, calcium: 2.2 });
 });
+t('short names and spellings people type', () => {
+  assert.deepEqual(labs(['hg 98, hgb 98']), { hb: 98 });
+  assert.deepEqual(labs(['hemoglobin 101']), { hb: 101 });
+  assert.deepEqual(labs(['plat 54, cre 154, alk 190, bg 6.2, ca++ 2.2']), { plt: 54, cr: 154, alp: 190, glucose: 6.2, calcium: 2.2 });
+  // "mmHg" is a unit, not hemoglobin.
+  assert.deepEqual(labs(['pco2 38 mmHg']), { pco2: 38 });
+});
 t('names on a patient banner are not read as labs', () => {
   assert.deepEqual(labs(['TESTPATIENT, ALEX  MRN 0001234  DOB 01-Jan-1950  M', 'Unit 4E  Bed 12  Attending: Dr Example']), {});
 });
