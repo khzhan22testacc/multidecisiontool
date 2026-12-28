@@ -55,7 +55,7 @@ async function tesseract() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
   const { default: T } = await import('../vendor/tesseract/tesseract.esm.min.js');
   const w = await T.createWorker('eng', 1, {
-    workerPath: base + 'worker.min.js', corePath: base, langPath: base,
+    workerPath: new URL('./tess-worker.js', import.meta.url).href, corePath: base, langPath: base,
     workerBlobURL: false, gzip: true, cacheMethod: 'none',   // no IndexedDB copy; the service worker caches the files
   });
   await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });

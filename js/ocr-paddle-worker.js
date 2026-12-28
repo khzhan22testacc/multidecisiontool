@@ -11,6 +11,9 @@ self.fetch = (input, init) => {
   return realFetch(input, init);
 };
 
+if (self.navigator && self.navigator.sendBeacon) self.navigator.sendBeacon = () => false;
+self.WebSocket = undefined;
+
 ort.env.wasm.wasmPaths = new URL('../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.proxy = false;

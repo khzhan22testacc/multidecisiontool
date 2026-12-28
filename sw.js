@@ -1,12 +1,12 @@
 // Service worker: makes the app work with no connection.
 // It only ever serves and caches this app's own files. It never sees patient
 // values (those live in page memory and are not part of any request).
-const CACHE = 'imcalc-v8';
+const CACHE = 'imcalc-v9';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/engine.js', 'js/scores.js', 'js/variables.js', 'js/parser.js', 'js/speech.js', 'js/stt-worker.js',
   'js/spoken.js', 'js/voice.js', 'js/vosk-worker.js', 'js/mic-worklet.js',
-  'js/photo.js', 'js/ocr.js', 'js/ocr-prep.js', 'js/labtext.js', 'js/ocr-paddle.js', 'js/ocr-paddle-worker.js',
+  'js/photo.js', 'js/ocr.js', 'js/ocr-prep.js', 'js/labtext.js', 'js/ocr-paddle.js', 'js/ocr-paddle-worker.js', 'js/tess-worker.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 

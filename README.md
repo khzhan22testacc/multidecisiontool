@@ -79,7 +79,7 @@ On the Values screen, **Take a photo of lab values** opens the camera. Point it 
 Privacy, in addition to the list above:
 - The photo is a camera frame drawn into a canvas in page memory. It is never written to the gallery, storage, an `<img>`, a URL or a request. Only the boxed part is passed to the reader, the full frame is wiped before reading starts, and the boxed part is wiped right after.
 - The OCR text itself (which could include a name or MRN if it was in the box) is not shown or kept. Only matched lab values come out of `js/labtext.js`.
-- Both engines and their models are served from the app's own origin; the PaddleOCR worker refuses requests to any other origin, and the page's Content-Security-Policy already blocks them.
+- Both engines and their models are served from the app's own origin. The page's Content-Security-Policy blocks requests to other sites, and because that policy does not reach inside workers, both reader workers also refuse any request to another origin (`js/ocr-paddle-worker.js`, `js/tess-worker.js`). Nothing in the photo path sends data anywhere; the only requests are downloads of the engine files the first time.
 - Many hospitals restrict photographing EMR screens with personal phones even when nothing leaves the device, so check your hospital's policy before using this with real patients.
 
 Engines (`tools/get-ocr.sh`, run by the GitHub workflow):
