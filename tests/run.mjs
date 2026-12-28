@@ -5,7 +5,7 @@ import { parseDictation } from '../js/parser.js';
 import { SCORES } from '../js/scores.js';
 import { VAR } from '../js/variables.js';
 import { parseSpokenNumber, interpret, GRAMMAR } from '../js/spoken.js';
-import { parseLabLines, boxesToLines, firstValue, decimalRepair, SCREEN_NAMES } from '../js/labtext.js';
+import { parseLabLines, boxesToLines, firstValue, decimalRepair, SCREEN_NAMES, IGNORED } from '../js/labtext.js';
 import { estimateSkew, rotate, isCameraPhoto, prepare } from '../js/ocr-prep.js';
 import { ctcDecode, parseKeys, allowedMask } from '../js/ocr-paddle.js';
 
@@ -98,8 +98,8 @@ t('MELD family', () => {
   let r = val('meld', { bili: 10, inr: 1.0, cr: 70, na: 140, albumin: 40, sex: 'M' });
   assert.deepEqual(r.lines.map(l => l[1]), ['6', '6', '6']);
   // bili 4 mg/dL, INR 2.0, Cr 2.0 mg/dL, Na 130, albumin 2.5 g/dL, male
-  // MELD(i) = 10*(0.957*ln2 + 0.378*ln4 + 1.12*ln2 + 0.643) = 26.07 -> 26.1
-  // MELD-Na = 26.1 + 1.32*7 - 0.033*26.1*7 = 29.3 -> 29
+  // MELD(i) = 0.957*ln2 + 0.378*ln4 + 1.12*ln2 + 0.643 = 2.607 -> 2.6 (OPTN rounds first) -> x10 = 26
+  // MELD-Na = 26 + 1.32*7 - 0.033*26*7 = 29.2 -> 29
   // MELD 3.0 = 4.56*ln4 + 0.82*7 - 0.24*7*ln4 + 9.09*ln2 + 11.14*ln2 + 1.85*1 - 1.83*1*ln2 + 6 = 30.5 -> 30 or 31
   r = val('meld', { bili: 4 * 17.1, inr: 2.0, cr: 2 * 88.4, na: 130, albumin: 25, sex: 'M' });
   assert.equal(r.lines[0][1], '29');
@@ -220,6 +220,7 @@ const crForEgfr = (target, age, sex) => { // invert CKD-EPI numerically
   for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; e(m) > target ? lo = m : hi = m; }
   return (lo + hi) / 2;
 };
+const r1t = x => Math.round(x * 10) / 10;
 const lineVal = (r, label) => parseFloat(r.lines.find(l => l[0].startsWith(label))[1]);
 
 t('KFRE 4-variable matches published example (55 M, eGFR 35, ACR 300 mg/g -> 3.8% / 13.9%)', () => {
@@ -248,31 +249,11 @@ t('FENa, FEurea, urea:Cr, urine anion gap', () => {
   assert.equal(u.value, '50'); assert.equal(lineVal(u, 'Urea (mmol/L)'), 200);
   assert.equal(val('uag', { una: 40, uk: 30, ucl: 90 }).value, '-20');
 });
-t('AIN calculator matches the published worked examples', () => {
-  // Cr 4.0 mg/dL, BUN 40, SG 1.010, protein <2+ -> high; Cr 1.5, BUN 30, SG 1.020, protein 2+ -> low
-  const a = val('ain', { cr: 4 * 88.4, urea: 40 / 2.8, usg: 1.010, uprotHigh: false, ainPrev: 23 });
-  assert.equal(a.value, '56%'); assert.equal(a.tier, 'high');
-  const b = val('ain', { cr: 1.5 * 88.4, urea: 30 / 2.8, usg: 1.020, uprotHigh: true, ainPrev: 23 });
-  assert.equal(b.value, '7%'); assert.equal(b.tier, 'low');
-});
-t('ATN-ISI and SHARF II', () => {
-  const a = val('atnisi', { age: 70, sex: 'M', oliguria: true, atnHypotension: true, mechVent: true, ams: true, bili: 15 });
-  assert.equal(a.value, '76%');
-  const b = val('atnisi', { age: 40, sex: 'F', nephrotoxic: true, bili: 15 }); // 0.128 - 0.109 - 0.154 + 0.21 = 0.075
-  assert.equal(b.value, '8%');
-  const s2 = val('sharf', { age: 65, albumin: 28, ptPct: '3', mechVent: true, bili: 17.1, sepsis: true, sharfHypotension: true });
-  assert.equal(s2.value, '86');
-});
 t('Mehran', () => {
   const r = val('mehran', { mehHypotension: true, diabetes: true, contrast: 250, cr: 1.8 * 88.4, age: 60, sex: 'M' });
   assert.equal(r.lines[0][1], '14 points'); // creatinine version, published example
   const e = val('mehran', { chfSevere: true, diabetes: true, contrast: 200, cr: crForEgfr(42, 72, 'M'), age: 72, sex: 'M' });
   assert.equal(e.value, '12 points'); // 5 + 3 + 2 (contrast) + 2 (eGFR 40-60)
-});
-t('McMahon', () => {
-  const r = val('mcmahon', { age: 75, sex: 'F', rhabdoOtherCause: true, ck: 50000, hco3: 18, cr: 2.0 * 88.4, calcium: 2.0, phos: 1.13 });
-  assert.equal(r.value, '12 points'); assert.equal(r.tier, 'high');
-  assert.equal(val('mcmahon', { age: 30, sex: 'M', ck: 20000, hco3: 24, cr: 80, calcium: 2.3, phos: 1.0 }).value, '0 points');
 });
 t('acid-base: delta gap, Winters, compensation', () => {
   const d = val('deltagap', { na: 140, cl: 100, hco3: 10 });
@@ -297,9 +278,19 @@ t('P/F, MAP, fluids, sodium', () => {
   assert.equal(val('map', { sbp: 120, dbp: 60 }).value, '80');
   assert.equal(val('fwd', { na: 160, weight: 70, age: 40, sex: 'M' }).value, '6');
   assert.equal(val('fwd', { na: 160, weight: 70, age: 70, sex: 'F' }).value, '4.5');
-  const n = val('nadef', { na: 120, weight: 70, age: 40, sex: 'F' });
+  const n = val('nadef', { na: 120, glucose: 5, weight: 70, age: 40, sex: 'F' });
   assert.equal(n.value, '280'); assert.equal(lineVal(n, '3% saline'), 10.9);
-  assert.equal(val('nadef', { na: 120, weight: 70, age: 40, sex: 'F', naTarget: 125 }).value, '175');
+  assert.equal(val('nadef', { na: 120, glucose: 5, weight: 70, age: 40, sex: 'F', naTarget: 125 }).value, '175');
+  // Glucose 33.3 mmol/L: corrected Na = 120 + 2.4 * 27.7 / 5.6 = 131.9; target 132 + 8 = 140
+  const g = val('nadef', { na: 120, glucose: 33.3, weight: 70, age: 40, sex: 'F' });
+  near(lineVal(g, 'Glucose-corrected'), 131.9, 0.05);
+  assert.equal(g.value, String(Math.round(35 * (140 - (120 + 2.4 * 27.7 / 5.6)))));
+  near(lineVal(g, '3% saline'), (513 - (120 + 2.4 * 27.7 / 5.6)) / 36, 0.05);
+  // Corrected sodium normal: no deficit
+  const p = val('nadef', { na: 125, glucose: 50, weight: 70, age: 40, sex: 'F' });
+  assert.equal(p.value, '0'); assert.match(p.summary, /hyperglycemia/);
+  // Free water deficit uses corrected sodium when glucose is given
+  assert.equal(val('fwd', { na: 150, glucose: 33.3, weight: 70, age: 40, sex: 'M' }).value, String(r1t(42 * ((150 + 2.4 * 27.7 / 5.6) / 140 - 1))));
   assert.equal(val('maint', { weight: 70 }).value, '110');
   assert.equal(val('maint', { weight: 15 }).value, '50');
 });
@@ -319,7 +310,10 @@ t('GCA probability score', () => {
 const labs = lines => Object.fromEntries(parseLabLines(lines).map(v => [v.id, v.value]));
 const labRow = (lines, id) => parseLabLines(lines).find(v => v.id === id);
 t('screen names map to known numeric variables', () => {
-  for (const id of Object.keys(SCREEN_NAMES)) assert.equal(VAR[id] && VAR[id].kind, 'num', id);
+  for (const id of Object.keys(SCREEN_NAMES)) if (!IGNORED.has(id)) assert.equal(VAR[id] && VAR[id].kind, 'num', id);
+});
+t('CK and specific gravity are read past but not offered', () => {
+  assert.deepEqual(labs(['cr 154, ck 5000, na 136, sg 1.020, alb 30']), { cr: 154, na: 136, albumin: 30 });
 });
 t('lab table rows: value, not the reference range', () => {
   assert.deepEqual(labs(['Sodium | 131 | L | mmol/L | 135 - 145', 'Creatinine | 187 | H | umol/L | (50-110)', 'INR | 1.6 | H | 0.9 - 1.1']),

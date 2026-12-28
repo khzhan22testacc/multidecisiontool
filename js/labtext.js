@@ -40,6 +40,9 @@ export const SCREEN_NAMES = {
   acr: ['albumin creatinine ratio', 'albumin/creatinine ratio', 'acr', 'uacr', 'urine acr', 'microalbumin/creatinine ratio', 'alb/creat ratio'],
   usg: ['specific gravity', 'sg', 'urine specific gravity'],
 };
+// Names kept only so their numbers are not read as part of the item before them.
+// No tool uses these values, so they are never offered.
+export const IGNORED = new Set(['ck', 'usg']);
 
 // Lines that look like a lab name but are a different test. They are skipped.
 const NOT_THESE = [
@@ -152,7 +155,7 @@ export function parseLabLines(lines) {
       if (id === 'hco3' && /^c[o0]2$/.test(name) && (found.has('ph') || seenPh)) id = 'pco2';
       if (id === 'ph') seenPh = true;
       const shownName = m.fuzzy || m[1].trim();
-      if (!id) return;
+      if (!id || IGNORED.has(id) || !VAR[id]) return;
       const end = m.index + m[0].length;
       const stop = i + 1 < hits.length ? hits[i + 1].index : low.length;
       const seg = low.slice(end, stop);

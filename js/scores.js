@@ -38,6 +38,8 @@ function ibwKg(v) { // Devine
   return (v.sex === 'F' ? 45.5 : 50) + 2.3 * inchesOver60;
 }
 const ureaToBun = u => u * 2.8;          // mmol/L -> mg/dL
+// Glucose-corrected sodium, Hillier 1999: +2.4 mmol/L per 5.6 mmol/L (100 mg/dL) of glucose above 5.6.
+const naForGlucose = (na, glu, f = 2.4) => na + f * Math.max(0, glu - 5.6) / 5.6;
 const pct = x => `${x < 1 && x > 0 ? r1(x) : Math.round(x * 10) / 10}%`;
 
 export const CATEGORIES = [
@@ -285,7 +287,8 @@ export const SCORES = [
       const b = Math.max(1, biliMg(v.bili)), i = Math.max(1, v.inr), na = clamp(v.na, 125, 137);
       // MELD-Na (OPTN 2016)
       const c4 = v.dialysis ? 4 : clamp(crMg(v.cr), 1, 4);
-      const mi = r1(10 * (0.957 * Math.log(c4) + 0.378 * Math.log(b) + 1.120 * Math.log(i) + 0.643));
+      // OPTN 9.1.D: round MELD(i) to the tenth decimal place, then multiply by 10.
+      const mi = 10 * r1(0.957 * Math.log(c4) + 0.378 * Math.log(b) + 1.120 * Math.log(i) + 0.643);
       let meldNa = mi > 11 ? mi + 1.32 * (137 - na) - 0.033 * mi * (137 - na) : mi;
       meldNa = clamp(Math.round(meldNa), 6, 40);
       // MELD 3.0 (Kim 2021)
@@ -423,8 +426,7 @@ export const SCORES = [
     about: 'Sodium adjusted for hyperglycemia.',
     needs: ['na', 'glucose'],
     compute(v) {
-      const ex = Math.max(0, v.glucose - 5.6) / 5.6;
-      const hill = v.na + 2.4 * ex, katz = v.na + 1.6 * ex;
+      const hill = naForGlucose(v.na, v.glucose), katz = naForGlucose(v.na, v.glucose, 1.6);
       return {
         value: `${Math.round(hill)}`, unit: 'mmol/L', tier: 'info',
         summary: v.glucose <= 5.6 ? 'Glucose not elevated. No correction applied.' : 'Corrected with the Hillier factor (2.4 per 5.6 mmol/L of glucose).',
@@ -539,67 +541,6 @@ export const SCORES = [
     },
   },
   {
-    id: 'ain', name: 'AIN Risk Calculator (Moledina)', cat: 'kidney',
-    about: 'Probability of acute interstitial nephritis in AKI being considered for biopsy.',
-    needs: ['cr', 'urea', 'usg', 'uprotHigh', 'ainPrev'],
-    compute(v) {
-      const crmg = crMg(v.cr), ratio = ureaToBun(v.urea) / crmg;
-      const sum = 0.8367518 * Math.log(crmg) - 0.9181938 * Math.log(ratio) - 0.0501203 * 1000 * (v.usg - 1)
-        + (v.uprotHigh ? 0 : 0.9360127) + Math.log((v.ainPrev / 100) / 0.23) + 0.770398;
-      const p = 100 * Math.exp(sum) / (1 + Math.exp(sum));
-      return {
-        value: `${Math.round(p)}%`, tier: p < 20 ? 'low' : p < 50 ? 'mod' : 'high',
-        summary: p < 20 ? 'Low probability of AIN (<20%).' : p < 50 ? 'Intermediate probability of AIN (20–50%).' : 'High probability of AIN (≥50%).',
-        lines: [['Creatinine', `${r2(crmg)} mg/dL`], ['BUN:Cr ratio', `${r1(ratio)}`]],
-        note: 'Supports, not replaces, the decision to biopsy. Derived in biopsied patients; exclude known lupus nephritis or vasculitis.',
-      };
-    },
-  },
-  {
-    id: 'atnisi', name: 'ATN Individual Severity Index (Liaño)', cat: 'kidney',
-    about: 'Mortality estimate in acute tubular necrosis.',
-    needs: ['age', 'sex', 'nephrotoxic', 'oliguria', 'atnHypotension', 'bili', 'coma', 'ams', 'mechVent'],
-    compute(v) {
-      const jaundice = v.bili > 34;
-      const parts = [
-        ['Age (per decade)', 0.032 * Math.round(v.age / 10)],
-        ['Male sex', v.sex === 'M' ? -0.086 : 0], ['Nephrotoxic cause', v.nephrotoxic ? -0.109 : 0],
-        ['Oliguria', v.oliguria ? 0.109 : 0], ['Hypotension', v.atnHypotension ? 0.116 : 0],
-        ['Jaundice (bilirubin >34 µmol/L)', jaundice ? 0.122 : 0], ['Coma', v.coma ? 0.150 : 0],
-        ['Normal consciousness', !v.ams && !v.coma ? -0.154 : 0], ['Assisted ventilation', v.mechVent ? 0.182 : 0],
-        ['Constant', 0.21],
-      ];
-      const isi = clamp(sum(parts), 0, 1), m = Math.round(isi * 100 + 1e-9);
-      return {
-        value: `${m}%`, tier: isi < 0.3 ? 'low' : isi < 0.6 ? 'mod' : 'high',
-        summary: `Predicted mortality about ${m}% (index ${r2(isi)}).`, parts,
-        note: 'Linear model (Liaño 1993). Normal consciousness uses the shared "altered mental status" answer.',
-      };
-    },
-  },
-  {
-    id: 'sharf', name: 'SHARF II Score (at diagnosis)', cat: 'kidney',
-    about: 'Hospital mortality in acute kidney injury, Stuivenberg score at diagnosis (T0).',
-    needs: ['age', 'albumin', 'ptPct', 'mechVent', 'chf', 'bili', 'sepsis', 'sharfHypotension'],
-    compute(v) {
-      const dec = Math.floor(v.age / 10);
-      const a = v.albumin, albCat = a > 45 ? 1 : a >= 41 ? 2 : a >= 36 ? 3 : a >= 31 ? 4 : a >= 26 ? 5 : a >= 21 ? 6 : 7;
-      const biliMgDl = biliMg(v.bili);
-      const parts = [
-        ['Age decade × 3.0', 3.0 * dec], ['Albumin category × 2.6', 2.6 * albCat],
-        ['Prothrombin category × 1.3', 1.3 * +v.ptPct], ['Respiratory support', v.mechVent ? 16.8 : 0],
-        ['Heart failure', v.chf ? 3.9 : 0], ['Bilirubin (mg/dL) × 2.8', 2.8 * biliMgDl],
-        ['Sepsis', v.sepsis ? 27 : 0], ['Hypotension', v.sharfHypotension ? 21 : 0], ['Constant', -17],
-      ];
-      const sc = sum(parts), m = clamp(sc, 0, 100);
-      return {
-        value: `${Math.round(sc)}`, tier: m < 30 ? 'low' : m < 60 ? 'mod' : 'high',
-        summary: `Predicted hospital mortality about ${Math.round(m)}%.`, parts,
-        note: 'SHARF II at diagnosis (Lins 2004, ICU AKI cohort). Uses prothrombin activity in %, not INR. Bilirubin entered as mg/dL in the original; converted here from µmol/L.',
-      };
-    },
-  },
-  {
     id: 'mehran', name: 'Mehran Score (contrast nephropathy)', cat: 'kidney',
     about: 'Risk of contrast-induced nephropathy and dialysis after PCI.',
     needs: ['mehHypotension', 'iabp', 'chfSevere', 'age', 'anemiaHct', 'diabetes', 'contrast', 'cr', 'sex'],
@@ -620,29 +561,6 @@ export const SCORES = [
         summary: `Contrast nephropathy risk ${band[0]}; dialysis risk ${band[1]}.`,
         lines: [['Creatinine version (Cr >1.5 mg/dL = 4)', pts(alt)]],
         note: 'eGFR version shown, using CKD-EPI 2021 (the original used MDRD). Contrast counted per full 100 mL.',
-      };
-    },
-  },
-  {
-    id: 'mcmahon', name: 'McMahon Score (rhabdomyolysis)', cat: 'kidney',
-    about: 'Risk of kidney replacement therapy or death in rhabdomyolysis.',
-    needs: ['age', 'sex', 'cr', 'calcium', 'ck', 'rhabdoOtherCause', 'phos', 'hco3'],
-    compute(v) {
-      const parts = [
-        ['Age', v.age > 80 ? 3 : v.age > 70 ? 2.5 : v.age > 50 ? 1.5 : 0],
-        ['Female sex', v.sex === 'F' ? 1 : 0],
-        ['Creatinine', v.cr > 194 ? 3 : v.cr >= 124 ? 1.5 : 0],
-        ['Calcium <1.88 mmol/L', v.calcium < 1.88 ? 2 : 0],
-        ['CK >40,000 U/L', v.ck > 40000 ? 2 : 0],
-        ['Higher-risk cause', v.rhabdoOtherCause ? 3 : 0],
-        ['Phosphate', v.phos > 1.74 ? 3 : v.phos >= 1.29 ? 1.5 : 0],
-        ['Bicarbonate <19 mmol/L', v.hco3 < 19 ? 2 : 0],
-      ];
-      const t = sum(parts);
-      return {
-        value: `${t} points`, tier: t < 6 ? 'low' : 'high', parts,
-        summary: t < 6 ? 'Score <6: low risk (about 3%) of kidney replacement therapy or death.' : 'Score ≥6: not low risk. Consider aggressive fluids and close monitoring.',
-        note: 'Use initial (admission) values. Total calcium uncorrected.',
       };
     },
   },
@@ -789,36 +707,46 @@ export const SCORES = [
   {
     id: 'fwd', name: 'Free Water Deficit', cat: 'lytes',
     about: 'Water deficit in hypernatremia.',
-    needs: ['na', 'weight', 'age', 'sex'],
+    needs: ['na', 'weight', 'age', 'sex'], optional: ['glucose'],
     compute(v) {
-      const tbw = tbwFraction(v) * v.weight, d = tbw * (v.na / 140 - 1);
+      const na = v.glucose != null ? naForGlucose(v.na, v.glucose) : v.na;
+      const tbw = tbwFraction(v) * v.weight, d = tbw * (na / 140 - 1);
       return {
         value: d > 0 ? `${r1(d)}` : '0', unit: 'L', tier: 'info',
-        summary: d > 0 ? `Replace over 48–72 h (about ${Math.round(1000 * d / 48)} mL/h over 48 h), plus ongoing losses.` : 'Sodium is not above 140; no free water deficit.',
-        lines: [['Total body water', `${r1(tbw)} L (${tbwFraction(v)} × weight)`]],
-        note: 'Aim to lower sodium by no more than 10–12 mmol/L per 24 h in chronic hypernatremia. Recheck sodium often.',
+        summary: d > 0 ? `Replace over 48–72 h (about ${Math.round(1000 * d / 48)} mL/h over 48 h), plus ongoing losses.` : `${v.glucose != null ? 'Glucose-corrected sodium' : 'Sodium'} is not above 140; no free water deficit.`,
+        lines: [
+          ...(v.glucose != null ? [['Glucose-corrected sodium (Hillier, 2.4 per 5.6 mmol/L)', `${r1(na)} mmol/L`]] : []),
+          ['Total body water', `${r1(tbw)} L (${tbwFraction(v)} × weight)`]],
+        note: 'Aim to lower sodium by no more than 10–12 mmol/L per 24 h in chronic hypernatremia. Recheck sodium often.' +
+          (v.glucose != null ? ' Uses glucose-corrected sodium, as in hyperosmolar hyperglycemia.' : ' Add glucose to use glucose-corrected sodium.'),
       };
     },
   },
   {
     id: 'nadef', name: 'Sodium Deficit (hyponatremia)', cat: 'lytes',
-    about: 'Sodium deficit, and the expected change per litre of common fluids (Adrogué-Madias).',
-    needs: ['na', 'weight', 'age', 'sex'], optional: ['naTarget'],
+    about: 'Sodium deficit from glucose-corrected sodium, and the expected change per litre of common fluids (Adrogué-Madias).',
+    needs: ['na', 'glucose', 'weight', 'age', 'sex'], optional: ['naTarget'],
     compute(v) {
       const tbw = tbwFraction(v) * v.weight;
-      const target = v.naTarget != null ? v.naTarget : v.na + 8;
-      const def = tbw * (target - v.na);
-      const per = inf => (inf - v.na) / (tbw + 1);
+      const na = naForGlucose(v.na, v.glucose), corrected = v.glucose > 5.6;
+      const target = v.naTarget != null ? v.naTarget : Math.round(na) + 8;
+      const def = Math.max(0, tbw * (target - na));
+      const per = inf => (inf - na) / (tbw + 1);
+      const base = corrected ? 'glucose-corrected sodium' : 'sodium';
+      let summary;
+      if (corrected && na >= 135) summary = `Glucose-corrected sodium is ${r1(na)} mmol/L, so the low measured sodium is from hyperglycemia. Treat the glucose; no sodium deficit.`;
+      else if (def === 0) summary = `Target ${target} mmol/L is not above the ${base} (${r1(na)} mmol/L); no sodium deficit.`;
+      else summary = `Sodium needed to raise the ${base} from ${r1(na)} to ${target} mmol/L${v.naTarget == null ? ' (+ 8, the usual 24-hour limit)' : ''}.`;
       return {
-        value: `${Math.round(def)}`, unit: 'mmol', tier: 'info',
-        summary: `Sodium needed to reach ${target} mmol/L${v.naTarget == null ? ' (current + 8, the usual 24-hour limit)' : ''}.`,
+        value: `${Math.round(corrected && na >= 135 && v.naTarget == null ? 0 : def)}`, unit: 'mmol', tier: 'info', summary,
         lines: [
+          ['Glucose-corrected sodium (Hillier, 2.4 per 5.6 mmol/L)', corrected ? `${r1(na)} mmol/L` : `${r1(na)} mmol/L (glucose not raised)`],
           ['3% saline: change per 1 L', `${r1(per(513))} mmol/L`],
           ['0.9% saline: change per 1 L', `${r1(per(154))} mmol/L`],
           ['Ringer\'s lactate: change per 1 L', `${r1(per(130))} mmol/L`],
           ['Total body water', `${r1(tbw)} L`],
         ],
-        note: 'Limit correction to 8 mmol/L in 24 h when the risk of osmotic demyelination is high (10–12 otherwise). Formulas ignore ongoing losses and water diuresis; recheck sodium every 2–4 h.',
+        note: 'Deficit and per-litre changes start from glucose-corrected sodium, and a target is read as a corrected value. Limit correction to 8 mmol/L in 24 h when the risk of osmotic demyelination is high (10–12 otherwise). Formulas ignore ongoing losses and water diuresis; recheck sodium every 2–4 h.',
       };
     },
   },

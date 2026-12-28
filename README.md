@@ -6,22 +6,22 @@ Pick several tools, enter each shared value once (by voice, by typing a phrase, 
 
 ## What is in it
 
-43 tools, grouped by system. Tap ☆ on any tool to pin it to a Favourites section at the top, with a one-tap "Select all".
+39 tools, grouped by system. Tap ☆ on any tool to pin it to a Favourites section at the top, with a one-tap "Select all".
 
 - Cardiology: Framingham (with CCS family-history adjustment), HEART, CHA2DS2-VASc with CHADS-65, HAS-BLED, MAP
 - Thrombosis: Wells PE, PERC, Wells DVT
 - Respirology and sepsis: CURB-65, qSOFA, PaO2/FiO2
 - GI and hepatology: Glasgow-Blatchford, MELD-Na and MELD 3.0, Child-Pugh, FIB-4, R factor
-- Kidney: CKD-EPI 2021 eGFR, Cockcroft-Gault, KDIGO CKD staging, KFRE 4- and 8-variable (North American calibration), FENa, FEurea, urea:creatinine (BUN:Cr), AIN risk (Moledina), ATN-ISI (Liaño), SHARF II at diagnosis, Mehran, McMahon
+- Kidney: CKD-EPI 2021 eGFR, Cockcroft-Gault, KDIGO CKD staging, KFRE 4- and 8-variable (North American calibration), FENa, FEurea, urea:creatinine (BUN:Cr), Mehran
 - Acid–base: anion gap, delta gap and delta ratio, Winters, acid–base compensation, urine anion gap, serum osmolality
-- Electrolytes and fluids: corrected calcium, glucose-corrected sodium, free water deficit, sodium deficit with Adrogué-Madias, maintenance fluids
+- Electrolytes and fluids: corrected calcium, glucose-corrected sodium, free water deficit, sodium deficit with Adrogué-Madias (both from glucose-corrected sodium), maintenance fluids
 - Body weight: ideal body weight (Devine), adjusted body weight
 - Rheumatology: GCA Probability Score (GCAPS)
 
 Units are SI (µmol/L, mmol/L, g/L; urine creatinine in mmol/L; ACR in mg/mmol).
 
 ### Notes on specific tools
-- SHARF II uses prothrombin activity in Quick % (European reporting), not INR.
+- Sodium deficit needs glucose and works from glucose-corrected sodium (Hillier, 2.4 mmol/L per 5.6 mmol/L of glucose above 5.6), the same factor as the corrected sodium tool. Free water deficit uses it too when glucose is entered.
 - GCA uses the Southend GCA Probability Score (Laskou 2019). The Ing logistic model was not used because its published coefficients do not reproduce the paper's own examples.
 - KFRE, CKD staging and Mehran compute eGFR from creatinine with CKD-EPI 2021 (Mehran's original used MDRD).
 
