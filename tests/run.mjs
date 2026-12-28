@@ -332,8 +332,21 @@ t('compact rows and lost spaces', () => {
   assert.deepEqual(labs(['Glu5.4Ca2.31Mg0.84P041.05 Alb38']), { glucose: 5.4, calcium: 2.31, phos: 1.05, albumin: 38 });
 });
 t('look-alike tests are not mistaken for the variable', () => {
-  assert.deepEqual(labs(['Ionized Ca 1.18', 'HbA1c 6.2', 'Hb A1c 6.5', 'CA 19-9 12', 'eGFR 31', 'Potassium 4.6', 'pCO2 venous 45']), {});
+  assert.deepEqual(labs(['Ionized Ca 1.18', 'HbA1c 6.2', 'Hb A1c 6.5', 'CA 19-9 12', 'eGFR 31', 'Potassium 4.6']), {});
   assert.deepEqual(labs(['Urine sodium 45 mmol/L', 'Creatinine, urine 8.2 mmol/L']), { una: 45, ucr: 8.2 });
+});
+t('comma-separated text with a venous gas', () => {
+  assert.deepEqual(labs(['k 4.3, na 136, vbg ph 7.5']), { na: 136, ph: 7.5 });
+  const ph = labRow(['k 4.3, na 136, vbg ph 7.5'], 'ph');
+  assert.equal(ph.ok, false); assert.match(ph.note, /venous/);
+  assert.equal(labRow(['na 136, cl 101'], 'na').ok, true);
+  // pCO2 after the VBG is venous too; venous pO2 is dropped; an ABG on the same screen wins.
+  const r = parseLabLines(['vbg ph 7.32, pco2 48, po2 40, abg ph 7.41, pco2 39']);
+  assert.deepEqual(Object.fromEntries(r.map(v => [v.id, v.value])), { ph: 7.41, pco2: 39 });
+  assert.ok(r.every(v => v.ok));
+  assert.equal(labRow(['pCO2 venous 45'], 'pco2').ok, false);
+  // A previous item's name does not leak into the next one.
+  assert.deepEqual(labs(['hba1c 6.2, na 136, ionized ca 1.1, ca 2.2']), { na: 136, calcium: 2.2 });
 });
 t('names on a patient banner are not read as labs', () => {
   assert.deepEqual(labs(['TESTPATIENT, ALEX  MRN 0001234  DOB 01-Jan-1950  M', 'Unit 4E  Bed 12  Attending: Dr Example']), {});

@@ -10,7 +10,8 @@ export const ENGINES = {
 };
 const ENGINE_KEY = 'imcalc.ocrEngine'; // engine name only; no patient data
 export function getEngine() {
-  try { const e = localStorage.getItem(ENGINE_KEY); return e === 'tesseract' || e === 'both' ? e : 'paddle'; } catch { return 'paddle'; }
+  // Tesseract is the default: it reads plain comma-separated lab text best. PaddleOCR is better on tables.
+  try { const e = localStorage.getItem(ENGINE_KEY); return e === 'paddle' || e === 'both' ? e : 'tesseract'; } catch { return 'tesseract'; }
 }
 export function setEngine(e) { try { localStorage.setItem(ENGINE_KEY, e); } catch { /* private mode */ } }
 

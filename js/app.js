@@ -570,7 +570,7 @@ function photoCard() {
       h('button', { class: 'btn wide-in', type: 'button', disabled: !photo.cameraSupported(), onclick: photoStart }, cameraIcon(), ' Take a photo of lab values'),
       h('div', { class: 'eng' }, h('label', { for: 'ocr-engine' }, 'Reader'),
         h('select', { id: 'ocr-engine', onchange: e => { ph.engine = e.target.value; ocr.setEngine(ph.engine); } },
-          ...[['paddle', 'PaddleOCR (more accurate)'], ['tesseract', 'Tesseract (faster, smaller)'], ['both', 'Both, to compare']]
+          ...[['tesseract', 'Tesseract (best for plain text)'], ['paddle', 'PaddleOCR (best for tables)'], ['both', 'Both, to compare']]
             .map(([v, l]) => h('option', { value: v, selected: ph.engine === v }, l)))),
       h('p', { class: 'vhint', role: 'status' }, ph.msg ||
         'Read on this phone. The photo is kept only in memory and wiped right after reading. Only the lab values you confirm are kept.'),

@@ -8,7 +8,7 @@ import { VAR } from './variables.js';
 // "urine sodium" beats "sodium". Matching is case-insensitive.
 export const SCREEN_NAMES = {
   na: ['sodium', 'na', 'na+'],
-  cl: ['chloride', 'cl', 'cl-'],
+  cl: ['chloride', 'cl', 'cl-', 'ci'],   // "Cl" is often read as "CI"
   hco3: ['bicarbonate', 'bicarb', 'hco3', 'hco3-', 'hc03', 'total co2', 'tco2', 'tc02', 'co2', 'c02', 'co2 total'],
   urea: ['urea', 'bun', 'urea nitrogen'],
   cr: ['creatinine', 'creat', 'crea', 'cr', 'creatinine serum'],
@@ -42,8 +42,8 @@ export const SCREEN_NAMES = {
 
 // Lines that look like a lab name but are a different test. They are skipped.
 const NOT_THESE = [
-  /ioni[sz]ed/, /\ba1c\b/, /hba1c/, /\bca\s*(19|125|15|27)\b/, /venous/, /\bvbg\b/,
-  /\bpoct?\b.*\burine\b/, /\bfree\b/, /\bdirect\b/, /\bconjugated\b/, /\bindirect\b/, /\bnon[- ]?hdl\b/, /\bldl\b/,
+  /ioni[sz]ed/, /\ba1c\b/, /hba1c/, /\bca\s*(19|125|15|27)\b/,
+  /\bfree\b/, /\bdirect\b/, /\bconjugated\b/, /\bindirect\b/, /\bnon[- ]?hdl\b/, /\bldl\b/,
   /\bratio\b(?!.*(albumin|acr|alb))/,
 ];
 
@@ -111,7 +111,7 @@ export function firstValue(seg) {
     const tok = raw.replace(/[*#]+$/, '');
     if (/^(h|l|hh|ll|a|c|n)$/i.test(tok)) continue;     // flags
     if (!NUM_TOKEN.test(tok)) {
-      if (/^[a-z]{2,}/i.test(tok) && !/^(mmol|umol|µmol|μmol|g\/l|u\/l|mg|x?10|mmhg|mosm|ml|serum|plasma|blood|whole|arterial|art|result|value|level)/i.test(tok)) return null;
+      if (/^[a-z]{2,}/i.test(tok) && !/^(mmol|umol|µmol|μmol|g\/l|u\/l|mg|x?10|mmhg|mosm|ml|serum|plasma|blood|whole|arterial|art|venous|ven|result|value|level)/i.test(tok)) return null;
       continue;
     }
     const bound = /^[<>≤≥]/.test(tok);
@@ -128,8 +128,11 @@ export function firstValue(seg) {
  */
 export function parseLabLines(lines) {
   const found = new Map();
+  let carry = '';
   for (const line of lines) {
-    const low = ' ' + line.toLowerCase().replace(/[‘’`]/g, "'") + ' ';
+    // A name left at the end of a wrapped line ("..., na" / "128, cr 154") joins the next line.
+    const low = ' ' + carry + ' ' + line.toLowerCase().replace(/[‘’`]/g, "'") + ' ';
+    carry = '';
     // Compact rows hold several labs ("Na 138 K 4.2 Cl 101"), so read each name's
     // stretch up to the next name.
     const hits = [...low.matchAll(NAME_RE)];
@@ -139,6 +142,8 @@ export function parseLabLines(lines) {
       const fz = lead && fuzzyName(lead[1]);
       if (fz) hits.unshift(Object.assign([lead[0], fz], { index: 0, fuzzy: lead[1].trim() }));
     }
+    const last = hits[hits.length - 1];
+    if (last && !/\d/.test(low.slice(last.index + last[0].length))) carry = low.slice(last.index).trim();
     hits.forEach((m, i) => {
       const name = m[1].replace(/[\s.,]+/g, ' ').trim();
       let id = NAME_ID.get(name) || NAME_ID.get(m[1]) || matchLoose(name);
@@ -147,15 +152,24 @@ export function parseLabLines(lines) {
       const end = m.index + m[0].length;
       const stop = i + 1 < hits.length ? hits[i + 1].index : low.length;
       const seg = low.slice(end, stop);
-      const before = low.slice(Math.max(0, m.index - 12), m.index);
+      // Only the words since the previous item ("a1c 6.2, na 136" -> "") count as this name's prefix.
+      const near = low.slice(Math.max(0, m.index - 15), m.index);
+      const before = near.slice(near.search(/[^,;|\d]*$/));
       if (NOT_THESE.some(re => re.test(before + m[0] + seg.slice(0, 8)))) return;
       // "urine" somewhere earlier on the line or in the stretch moves serum names to urine ones.
       if (/urine|\bur\b|\bu-/.test(before + seg) && URINE_OF[id]) id = URINE_OF[id];
+      // Blood gas values after "VBG" or "venous" on the same line are venous; the app's gas fields are arterial.
+      const venous = GAS_IDS.has(id) && (lastIndex(low.slice(0, m.index), VENOUS) > lastIndex(low.slice(0, m.index), ARTERIAL) ||
+        /^\s*(venous|ven|vbg)\b/.test(seg));
+      if (venous && id === 'pao2') return;   // a venous pO2 says nothing about oxygenation
       const v = firstValue(seg);
       if (!v) return;
       const shown = `${shownName} ${v.raw}`.replace(/\s+/g, ' ');
       const entry = found.get(id);
-      if (entry) {
+      // An arterial gas beats a venous one on the same screen; a venous one never overrides arterial.
+      if (entry && entry.venous && !venous) found.delete(id);
+      else if (entry && !entry.venous && venous) return;
+      else if (entry) {
         if (entry.value !== v.value && entry.raw !== v.value && !entry.conflict.includes(v.value)) entry.conflict.push(v.value);
         return;
       }
@@ -165,6 +179,7 @@ export function parseLabLines(lines) {
       if (NON_SI.test(seg)) { notes.push('Units look non-SI'); ok = false; }
       const varDef = VAR[id];
       let value = v.value;
+      if (venous) { notes.push('From a venous gas; this field is for an arterial value'); ok = false; }
       if (m.fuzzy) { notes.push(`Name read as "${m.fuzzy}"`); ok = false; }
       if (!m.fuzzy && /^\d/.test(seg)) { notes.push('Name and number ran together'); ok = false; }
       if (value < varDef.min || value > varDef.max) {
@@ -175,7 +190,7 @@ export function parseLabLines(lines) {
         else notes.push(`Outside ${varDef.min}–${varDef.max}${varDef.unit ? ' ' + varDef.unit : ''}: check the value`);
         ok = false;
       }
-      found.set(id, { id, value, label: varDef.label, unit: varDef.unit, text: shown, note: notes.join('. '), ok, conflict: [], raw: v.value });
+      found.set(id, { id, value, label: varDef.label, unit: varDef.unit, text: shown, note: notes.join('. '), ok, conflict: [], raw: v.value, venous });
     });
   }
   for (const e of found.values()) {
@@ -186,6 +201,10 @@ export function parseLabLines(lines) {
   }
   return [...found.values()];
 }
+
+const GAS_IDS = new Set(['ph', 'pco2', 'pao2']);
+const VENOUS = /\b(vbg|venous|vgas|v ?gas)\b/g, ARTERIAL = /\b(abg|arterial|agas|a ?gas)\b/g;
+function lastIndex(text, re) { let i = -1; for (const m of text.matchAll(re)) i = m.index; return i; }
 
 const URINE_OF = { na: 'una', cl: 'ucl', cr: 'ucr', urea: 'uurea' };
 

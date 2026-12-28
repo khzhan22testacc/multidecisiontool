@@ -70,9 +70,10 @@ Speech recognition is Vosk (Kaldi) with the small English model, running in WebA
 
 On the Values screen, **Take a photo of lab values** opens the camera. Point it at the lab results on a computer screen, capture, then drag a box around the values (leave the patient banner out). The app reads the box on the phone and lists every lab it recognised with a tick box and an editable value. Nothing fills in until you tap **Fill**.
 
-- **Reader:** PaddleOCR (default, more accurate on photos), Tesseract (faster, smaller download) or Both. Both runs the two engines and unticks any value they disagree on, which is handy for comparing them.
+- **Reader:** Tesseract (default, best for plain lab text such as "k 4.3, na 136, vbg ph 7.5"), PaddleOCR (best for lab tables and dark screens) or Both. Both runs the two engines and unticks any value they disagree on, which is handy for comparing them.
+- **Plain text:** comma- or space-separated items work, including names wrapped onto the next line. Gas values after "VBG" or "venous" on the same line (pH, pCO2) are offered unticked, because the app's gas fields are arterial; a venous pO2 is ignored, and an ABG on the same screen wins.
 - **Unticked rows need a look:** values outside the plausible range, a decimal point the app had to put back (photos often turn 1.6 into 16), names it read with a typo, a name and number that ran together, "<" or ">" results, US units, a lab read twice with different numbers, and labs your selected tools don't use.
-- **What it reads:** only the labs in `js/variables.js`, matched by the names in `SCREEN_NAMES` in `js/labtext.js` (Na, Hgb, Creat, T.Bili, Alk Phos and so on). It takes the first result after the name and skips reference ranges and flags. Ionized calcium, HbA1c, CA 19-9, venous gases and similar are skipped on purpose. Potassium has no field in the app yet, so it is ignored.
+- **What it reads:** only the labs in `js/variables.js`, matched by the names in `SCREEN_NAMES` in `js/labtext.js` (Na, Hgb, Creat, T.Bili, Alk Phos and so on). It takes the first result after the name and skips reference ranges and flags. Ionized calcium, HbA1c, CA 19-9 and similar are skipped on purpose. Potassium has no field in the app yet, so it is ignored.
 - **Or use an image file** lets you try it on a computer with a screenshot.
 
 Privacy, in addition to the list above:
