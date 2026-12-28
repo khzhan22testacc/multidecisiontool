@@ -108,6 +108,10 @@ export async function readLabsBoth(image) {
     if (e.value !== v.value) {
       e.ok = false; e.other = v.value;
       e.note = [`PaddleOCR read ${e.value}, Tesseract read ${v.value}`, e.note].filter(Boolean).join('. ');
+    } else if ((e.ok || e.softOnly) && (v.ok || v.softOnly)) {
+      // Both readers got the same number and neither saw a real problem (only a misread
+      // name or a missing space), so the agreement is enough to tick it.
+      e.ok = true; e.note = '';
     } else if (!v.ok && e.ok) { e.ok = false; e.note = v.note; }
   }
   for (const e of byId.values()) {

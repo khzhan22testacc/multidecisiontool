@@ -345,6 +345,8 @@ t('comma-separated text with a venous gas', () => {
   assert.deepEqual(Object.fromEntries(r.map(v => [v.id, v.value])), { ph: 7.41, pco2: 39 });
   assert.ok(r.every(v => v.ok));
   assert.equal(labRow(['pCO2 venous 45'], 'pco2').ok, false);
+  assert.equal(labRow(['na128, cr 154'], 'na').softOnly, true);
+  assert.equal(labRow(['vbg ph 7.5'], 'ph').softOnly, false);
   // A previous item's name does not leak into the next one.
   assert.deepEqual(labs(['hba1c 6.2, na 136, ionized ca 1.1, ca 2.2']), { na: 136, calcium: 2.2 });
 });

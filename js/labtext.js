@@ -174,12 +174,12 @@ export function parseLabLines(lines) {
         return;
       }
       const notes = [];
-      let ok = true;
-      if (v.bound) { notes.push('Reported as a limit (< or >)'); ok = false; }
-      if (NON_SI.test(seg)) { notes.push('Units look non-SI'); ok = false; }
+      let ok = true, hard = false;   // hard = a problem that a second reader agreeing can't clear
+      if (v.bound) { notes.push('Reported as a limit (< or >)'); ok = false; hard = true; }
+      if (NON_SI.test(seg)) { notes.push('Units look non-SI'); ok = false; hard = true; }
       const varDef = VAR[id];
       let value = v.value;
-      if (venous) { notes.push('From a venous gas; this field is for an arterial value'); ok = false; }
+      if (venous) { notes.push('From a venous gas; this field is for an arterial value'); ok = false; hard = true; }
       if (m.fuzzy) { notes.push(`Name read as "${m.fuzzy}"`); ok = false; }
       if (!m.fuzzy && /^\d/.test(seg)) { notes.push('Name and number ran together'); ok = false; }
       if (value < varDef.min || value > varDef.max) {
@@ -188,14 +188,14 @@ export function parseLabLines(lines) {
         const fixed = decimalRepair(value, varDef, refRange(seg));
         if (fixed !== null) { notes.push(`Read as ${value}; decimal point assumed`); value = fixed; }
         else notes.push(`Outside ${varDef.min}–${varDef.max}${varDef.unit ? ' ' + varDef.unit : ''}: check the value`);
-        ok = false;
+        ok = false; hard = true;
       }
-      found.set(id, { id, value, label: varDef.label, unit: varDef.unit, text: shown, note: notes.join('. '), ok, conflict: [], raw: v.value, venous });
+      found.set(id, { id, value, label: varDef.label, unit: varDef.unit, text: shown, note: notes.join('. '), ok, conflict: [], raw: v.value, venous, softOnly: !ok && !hard });
     });
   }
   for (const e of found.values()) {
     if (e.conflict.length) {
-      e.ok = false;
+      e.ok = false; e.softOnly = false;
       e.note = [e.note, `Also read as ${e.conflict.join(', ')}`].filter(Boolean).join('. ');
     }
   }
