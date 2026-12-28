@@ -210,7 +210,8 @@ td.wrap { white-space: normal; }
 .plist { margin-top: 8px; border-top: 1px solid var(--line); }
 .prow { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
 .prow input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
-.prow.check { background: var(--mod-bg); }
+.prow.flag { background: var(--mod-bg); }
+.prow .grow { flex: 1; min-width: 0; }
 .prow .numwrap input { width: 84px; }
 .photo .btn.wide-in { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 56px; font-size: 1.05rem; }
 .photo svg { width: 22px; height: 22px; fill: currentColor; }

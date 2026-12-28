@@ -341,6 +341,7 @@ t('names on a patient banner are not read as labs', () => {
 t('misread names and digits', () => {
   const r = labRow(['Sodum                131      L'], 'na');
   assert.equal(r.value, 131); assert.equal(r.ok, false);
+  assert.doesNotMatch(r.note, /ran together/);
   assert.equal(labs(['Chiorde | 97 | L'])['cl'], 97);
   assert.equal(labs(['Ionized Ca l.18', 'Albumin 2O'])['albumin'], 20);
   assert.equal(firstValue(' | 1O2 | h').value, 102);

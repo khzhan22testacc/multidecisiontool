@@ -166,7 +166,7 @@ export function parseLabLines(lines) {
       const varDef = VAR[id];
       let value = v.value;
       if (m.fuzzy) { notes.push(`Name read as "${m.fuzzy}"`); ok = false; }
-      if (/^\d/.test(seg)) { notes.push('Name and number ran together'); ok = false; }
+      if (!m.fuzzy && /^\d/.test(seg)) { notes.push('Name and number ran together'); ok = false; }
       if (value < varDef.min || value > varDef.max) {
         // Photos often lose the decimal point (1.6 read as 16). Suggest the value with
         // the point put back when exactly one place fits, but never tick it.

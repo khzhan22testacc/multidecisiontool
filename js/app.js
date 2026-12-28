@@ -607,7 +607,7 @@ function photoCard() {
     const inp = h('input', { type: 'text', inputmode: 'decimal', value: String(f.value), 'aria-label': `${f.label} value`,
       oninput: e => { const x = parseFloat(e.target.value.replace(',', '.')); f.value = Number.isFinite(x) ? x : NaN; f.on = Number.isFinite(x); box.checked = f.on; syncFill(); } });
     const notes = [f.note, needed.has(f.id) ? '' : 'Not used by your selected tools', cur !== null && cur !== f.value ? `Replaces ${cur}` : ''].filter(Boolean).join('. ');
-    return h('div', { class: 'prow' + (f.ok ? '' : ' check') },
+    return h('div', { class: 'prow' + (f.ok ? '' : ' flag') },
       box,
       h('div', { class: 'grow' }, h('div', { class: 'name' }, f.label), h('div', { class: 'hint' }, `Read: "${f.text}"`),
         notes ? h('div', { class: 'warn' }, notes) : null),
