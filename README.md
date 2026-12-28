@@ -30,7 +30,7 @@ Units are SI (µmol/L, mmol/L, g/L; urine creatinine in mmol/L; ACR in mg/mmol).
 The app is a Progressive Web App. It must be served over HTTPS once, after which it installs to the home screen and runs with no connection.
 
 1. Create a GitHub repository and push this folder to the `main` branch.
-2. In the repository, open Settings, then Pages, and set Source to "GitHub Actions". The included workflow runs the tests, downloads the speech model and publishes the site.
+2. In the repository, open Settings, then Pages, and set Source to "GitHub Actions". The included workflow runs the tests, downloads the speech and photo-reading engines and models and publishes the site. Changing the Source does not publish by itself: push a commit or run "Deploy to GitHub Pages" from the Actions tab afterwards. If the site serves only the plain repository files, voice entry and photo entry fail to load because `vendor/` and `models/` are missing.
 3. On the phone, open the Pages address in Chrome, then menu, then "Add to Home screen" (or "Install app").
 4. Open the app once while online and tap Start voice entry once, so the voice engine and model (about 43 MB) are stored. From then on it works in airplane mode.
 
